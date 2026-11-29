@@ -3,7 +3,7 @@ import { z } from "zod";
 import { kubectl } from "./kubectl.ts";
 import { summarizePods } from "./pods.ts";
 import { truncateMiddle } from "@meirakrish/llm-kit";
-import { summarizeEvents } from "./events.ts";
+import { MAX_EVENTS, summarizeEvents } from "./events.ts";
 
 /**
  * What the model may send as a namespace: a valid Kubernetes name (lowercase letters, digits, '-'; starts and ends
@@ -65,7 +65,7 @@ export const listPodsTool = (_opts: { context: string }): StructuredToolInterfac
 
 const MAX_LOGS_LINES = 100;
 const MAX_LOGS_SIZE = 1000;
-const MAX_EVENTS = 50;
+const LOGS_UNAVAILABLE = "unable to retrieve container logs";
 
 export const podLogsToolSchema = z.object({
   namespace: namespaceSchema,
@@ -80,6 +80,11 @@ export const podLogsTool = (_opts: { context: string }): StructuredToolInterface
         : ["logs", pod, "-n", namespace, `--tail=${MAX_LOGS_LINES}`];
 
       const str = await kubectl(args, _opts);
+      // kubectl can exit with success and print this sentence instead of a log (the container has just restarted).
+      // Return it as an error, so the model cannot quote it as a log line.
+      if (str.startsWith(LOGS_UNAVAILABLE)) {
+        throw new Error(str.trim());
+      }
       return truncateMiddle(str, MAX_LOGS_SIZE);
     },
     {

@@ -29,10 +29,11 @@ const systemPrompt =
   "and read its events if it never started (Pending, image pull or scheduling problems); " +
   "\n" +
   "(4) answer. Do not answer while an unhealthy pod still has no cause from the tools. " +
-  "Your answer is the final report, and nothing comes after it: do not say what you will write next, write it now, " +
-  "complete, with an entry for every unhealthy pod. " +
+  "Your answer is the final report, written once: its first words are the first pod's entry. Write no summary, " +
+  "draft or announcement before it, and nothing after it. It has an entry for every unhealthy pod. " +
   "\n" +
   "Report only what the tools showed. For each unhealthy pod give the cause and the evidence for it (quote the log line or event). " +
+  "Next to each quote, say where it came from: the pod summary (list_pods), the logs or the events. " +
   "If you loaded a skill for a pod, end that pod's entry with a line that starts with 'Not visible:' and repeats what the " +
   "runbook says you cannot see (for example, the memory limit and the actual usage). " +
   "\n" +

@@ -37,14 +37,15 @@ The tools do not show the pod's environment variables, config maps, secrets or s
 
 ## How to report it
 
-Write the entry for this pod with these three lines, and fill in the values from the tools:
+Write the entry for this pod with these four lines, and fill in the values from the tools. The first line is the exact pod name from `list_pods`:
 
 ```
+Pod: <pod name>
 Cause: <what the log line says, in plain words>.
 Evidence: reason <reason>, exit code <number>, restart count <number>, last log line "<line>".
 Not visible: the pod's environment, config and secrets are not visible with the available tools.
 ```
 
-- Always write all three lines.
+- Always write all four lines.
 - If the log is empty, or the tool could not read it (for example "unable to retrieve container logs"), that text is not a log line. Write `Cause: not determined: the logs could not be read.` In the Evidence line, write `logs empty` or `logs could not be read ("<the tool's error>")` in place of `last log line "<line>"`.
 - Do not recommend a fix.

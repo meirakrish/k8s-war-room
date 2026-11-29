@@ -42,14 +42,15 @@ The tools do not show the registry, the pull secrets, or the pod's spec. They ca
 
 ## How to report it
 
-Write the entry for this pod with these three lines, and fill in the values from the tools:
+Write the entry for this pod with these four lines, and fill in the values from the tools. The first line is the exact pod name from `list_pods`:
 
 ```
+Pod: <pod name>
 Cause: the image cannot be pulled: <what the registry error says, in plain words>.
 Evidence: reason <reason>, image "<image name from the message>", message "<the registry error>".
 Not visible: the registry, the pull secrets and other tags of the image are not visible with the available tools.
 ```
 
-- Always write all three lines.
+- Always write all four lines.
 - Quote the registry error from the pod summary or the events, and say which of the two it came from.
 - Do not propose a corrected image name.

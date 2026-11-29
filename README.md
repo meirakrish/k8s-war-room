@@ -37,3 +37,20 @@ without ever talking to the Logs agent.
 
 Because everything goes through the board, you can read a whole incident in one place, and you can add or remove an
 agent without changing the others.
+
+## Skills
+
+A skill is a short runbook for one kind of failure: how to recognize it, what to check next, what confirms it, what
+rules it out, and what the tools cannot show. Skills are plain files, one folder per skill (`skills/<name>/SKILL.md`),
+so adding one needs no code change.
+
+| Skill                 | Recognized by                               | Why it exists                                                                    |
+| --------------------- | ------------------------------------------- | -------------------------------------------------------------------------------- |
+| `oomkilled`           | last reason `OOMKilled`, exit code 137      | the pod shows `CrashLoopBackOff`; the real cause is only in the last termination |
+| `image-pull-error`    | reason `ErrImagePull` or `ImagePullBackOff` | the registry's words say which cause it is; the model must not guess a fix       |
+| `crashloop-app-error` | reason `Error`, exit code 1, restarts       | only a log line is a cause; an exit code alone is not                            |
+
+The agent sees only each skill's name and one-line description in its system prompt. When a description matches what it
+sees, it calls the `load_skill` tool and gets the full runbook. This keeps the prompt short, and the model reads a
+runbook only when it needs it. The loader reads the folder once at startup and fails with the skill's name if a header
+is missing, or if the name does not match the folder.

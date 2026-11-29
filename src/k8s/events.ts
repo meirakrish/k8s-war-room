@@ -27,7 +27,7 @@ interface RawEvent {
 }
 
 const MAX_MESSAGE_LENGTH = 1000;
-const MAX_RES_LENGTH = 50;
+export const MAX_EVENTS = 50;
 
 /** `eventList` is the parsed JSON of `kubectl events -o json`. */
 export const summarizeEvents = (_eventList: { items: RawEvent[] }): EventSummary[] => {
@@ -42,5 +42,5 @@ export const summarizeEvents = (_eventList: { items: RawEvent[] }): EventSummary
 
   return es
     .sort((a, b) => (a.lastSeen ? Date.parse(a.lastSeen) : 0) - (b.lastSeen ? Date.parse(b.lastSeen) : 0))
-    .slice(-MAX_RES_LENGTH);
+    .slice(-MAX_EVENTS);
 };

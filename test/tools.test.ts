@@ -96,10 +96,16 @@ describe("list_pods tool", () => {
   });
 
   it("runs `kubectl get pods -n <namespace> -o json` with the given context and returns the summary as JSON text", async () => {
+    // a fake kubectl that records its arguments and prints the pods captured from the real cluster
+    const podsFixture = new URL("./fixtures/pods-shop.json", import.meta.url).pathname;
+    const dir = await useFakeKubectl(`echo "$@" > "$(dirname "$0")/args"; cat "${podsFixture}"`);
     const tool = listPodsTool({ context: "war-room" });
-    const xx = await tool.invoke({ namespace: "shop" });
-    expect(typeof xx).toBe("string");
-    expect(() => JSON.parse(xx)).not.toThrow();
+
+    const text = String(await tool.invoke({ namespace: "shop" }));
+
+    expect(readFileSync(join(dir, "args"), "utf8").trim()).toBe("--context war-room get pods -n shop -o json");
+    expect(JSON.parse(text)).toHaveLength(5);
+    expect(text).toContain("OOMKilled");
   });
 
   it.each(["-A", "--all-namespaces", "shop; ls", "Shop", ""])(
@@ -164,6 +170,27 @@ describe("pod_logs tool", () => {
 
     expect(text.length).toBeLessThan(2000); // the raw output is about 21,000 characters
     expect(text).toContain("FATAL: the real error");
+  });
+
+  // When a container has just restarted, kubectl can exit with success and print this sentence instead of the log.
+  // It must reach the model as an error, not as a log it could quote.
+  it("fails, instead of returning the text as a log, when kubectl prints that it cannot retrieve the logs", async () => {
+    await useFakeKubectl(`echo "unable to retrieve container logs for containerd://0123abc"`);
+    const tool = podLogsTool({ context: "war-room" });
+
+    await expect(tool.invoke({ namespace: "shop", pod: "checkout-1", previous: true })).rejects.toThrow(
+      /unable to retrieve container logs/,
+    );
+  });
+
+  it("still returns a log that only mentions that sentence in the middle of other lines", async () => {
+    await useFakeKubectl(`echo "starting"; echo "note: unable to retrieve container logs for x"; echo "done"`);
+    const tool = podLogsTool({ context: "war-room" });
+
+    const text = String(await tool.invoke({ namespace: "shop", pod: "checkout-1" }));
+
+    expect(text).toContain("starting");
+    expect(text).toContain("done");
   });
 });
 

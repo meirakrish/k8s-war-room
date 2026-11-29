@@ -37,14 +37,15 @@ The tools do not show the container's memory limit or its actual usage. Say so. 
 
 ## How to report it
 
-Write the entry for this pod with these three lines, and fill in the values from the tools:
+Write the entry for this pod with these four lines, and fill in the values from the tools. The first line is the exact pod name from `list_pods`:
 
 ```
+Pod: <pod name>
 Cause: the container was killed for exceeding its memory limit.
 Evidence: reason OOMKilled, exit code 137, restart count <number>, last log line "<line>".
 Not visible: the memory limit and the actual usage are not visible with the available tools.
 ```
 
-- Always write all three lines. The last line is required in every report, even if the rest is short.
+- Always write all four lines. The last line is required in every report, even if the rest is short.
 - If the log is empty, or the tool could not read it (for example "unable to retrieve container logs"), that text is not a log line. Write `logs empty` or `logs could not be read ("<the tool's error>")` in the Evidence line, in place of `last log line "<line>"`. The Cause line stays the same, because the reason `OOMKilled` confirms it.
 - Do not recommend a new limit.
