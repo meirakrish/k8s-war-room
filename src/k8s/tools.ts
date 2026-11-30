@@ -75,17 +75,22 @@ export const podLogsToolSchema = z.object({
 export const podLogsTool = (_opts: { context: string }): StructuredToolInterface =>
   tool(
     async ({ namespace, pod, previous }: { namespace: string; pod: string; previous?: boolean }) => {
-      const args = previous
-        ? ["logs", pod, "-n", namespace, `--tail=${MAX_LOGS_LINES}`, "--previous"]
-        : ["logs", pod, "-n", namespace, `--tail=${MAX_LOGS_LINES}`];
+      const current = ["logs", pod, "-n", namespace, `--tail=${MAX_LOGS_LINES}`];
+      let note = "";
+      let str = await kubectl(previous ? [...current, "--previous"] : current, _opts);
 
-      const str = await kubectl(args, _opts);
-      // kubectl can exit with success and print this sentence instead of a log (the container has just restarted).
+      // When a container has just terminated, the previous run's log is already deleted and the log we need is the
+      // current one. Which of the two holds the error depends on the container's state, so the tool handles it.
+      if (previous && str.startsWith(LOGS_UNAVAILABLE)) {
+        note = "[the previous run's log is not available; this is the current container's log]\n";
+        str = await kubectl(current, _opts);
+      }
+      // kubectl can exit with success and print this sentence instead of a log.
       // Return it as an error, so the model cannot quote it as a log line.
       if (str.startsWith(LOGS_UNAVAILABLE)) {
         throw new Error(str.trim());
       }
-      return truncateMiddle(str, MAX_LOGS_SIZE);
+      return note + truncateMiddle(str, MAX_LOGS_SIZE);
     },
     {
       name: "pod_logs",

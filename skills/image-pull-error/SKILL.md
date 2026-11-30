@@ -52,5 +52,6 @@ Not visible: the registry, the pull secrets and other tags of the image are not 
 ```
 
 - Always write all four lines.
+- If you have the `submit_finding` tool, put the text after `Cause:` in `cause`, the text after `Evidence:` in `evidence` and the text after `Not visible:` in `notVisible`. The `Pod` line is not needed, because the task names the pod. Each field is under 500 characters.
 - Quote the registry error from the pod summary or the events, and say which of the two it came from.
 - Do not propose a corrected image name.

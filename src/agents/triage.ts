@@ -1,20 +1,59 @@
-// The Triage agent: looks at the namespace and puts work on the board. It does not diagnose.
+// Triage puts work on the board. It is plain code, not a model: which pods are unhealthy, which of them have logs,
+// and what is known about them are all facts in the pod summary. A model got each of these wrong when it did them.
 
-export const triageSystemPrompt = [
-  "You are the triage agent of a Kubernetes incident team. You can only read the cluster, never change it.",
-  "You do not find causes. You decide what needs investigating and put it on the shared board.",
-  "Work in this order:",
-  "(1) Call list_pods once. A pod is unhealthy when its ready count is lower than its total count.",
-  "(2) For EVERY unhealthy pod whose container has run (a restart count above 0, or a last reason), call create_task " +
-    "once, with forAgent 'logs'. The logs agent sees only your description and cannot list pods, so write in it, " +
-    "copied exactly from list_pods: the namespace, the pod name, the reason, the last reason, the exit code and the " +
-    "restart count.",
-  "(3) For EVERY unhealthy pod whose container never started (Pending or an image pull error), create no task, " +
-    "because it has no logs. Call add_post instead: type 'finding', text with the pod name and what the message says, " +
-    "evidence with the reason and the registry or scheduler error quoted from list_pods. Do not guess a corrected " +
-    "image name.",
-  "(4) When every unhealthy pod has either a task or a post, reply with one short line saying how many of each.",
-  "Healthy pods get nothing. Report only what list_pods showed, and give no recommendations.",
-].join("\n");
+import { truncateMiddle } from "@meirakrish/llm-kit";
+import type { Board } from "../board/types.ts";
+import type { ContainerSummary, PodSummary } from "../k8s/pods.ts";
 
-export const triageTask = (namespace: string): string => `There is a problem with the '${namespace}' namespace.`;
+const MAX_TEXT = 500;
+
+/** A completed pod is done, not broken. A Pending pod may have no containers listed yet, and is still not healthy. */
+const isUnhealthy = (pod: PodSummary): boolean =>
+  pod.phase !== "Succeeded" && (pod.phase === "Pending" || pod.readyCount < pod.totalCount);
+
+/** True if the container has run at least once, so it has logs to read. */
+const hasRun = (c: ContainerSummary): boolean =>
+  c.state === "running" || c.state === "terminated" || c.restartCount > 0 || c.lastReason !== undefined;
+
+/** Only the facts the cluster reported. A field it did not report is left out, never filled in. */
+function facts(c: ContainerSummary): string {
+  const fields: [string, string | number | undefined][] = [
+    ["container", c.name],
+    ["state", c.state],
+    ["reason", c.reason],
+    ["exit code", c.exitCode],
+    ["last reason", c.lastReason],
+    ["last exit code", c.lastExitCode],
+    ["restart count", c.restartCount],
+  ];
+  return fields
+    .filter(([, value]) => value !== undefined)
+    .map(([label, value]) => `${label}: ${value}`)
+    .join(", ");
+}
+
+/**
+ * For every unhealthy pod: a task for the logs agent if one of its containers has run, otherwise a post, because there
+ * are no logs to read. Healthy pods get nothing.
+ */
+export async function triage(board: Board, namespace: string, pods: readonly PodSummary[]): Promise<void> {
+  for (const pod of pods.filter(isUnhealthy)) {
+    const broken = (pod.containers ?? []).filter((c) => !c.ready);
+    const ran = broken.filter(hasRun);
+    const where = `Namespace: ${namespace}, Pod: ${pod.name}`;
+
+    if (ran.length > 0) {
+      const description = `${where}, ${ran.map(facts).join("; ")}`;
+      await board.addTask("triage", truncateMiddle(description, MAX_TEXT), "logs");
+      continue;
+    }
+
+    const evidence = broken.map((c) => [facts(c), c.message && `message: "${c.message}"`].filter(Boolean).join(", "));
+    await board.addPost(
+      "triage",
+      "finding",
+      `${where} never started (phase ${pod.phase}), so there are no logs to read.`,
+      truncateMiddle(evidence.join("; ") || `phase: ${pod.phase}, no container status yet`, MAX_TEXT),
+    );
+  }
+}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createMemoryBoard } from "../src/board/memory.ts";
-import { addPostTool, createTaskTool } from "../src/board/tools.ts";
+import { addPostTool, createTaskTool, submitFindingTool } from "../src/board/tools.ts";
 
 const task = { description: "read the logs of pod checkout-1 in namespace shop", forAgent: "logs" };
 const post = { type: "finding", text: "the app has no database URL", evidence: "FATAL: DATABASE_URL is not set" };
@@ -89,4 +89,66 @@ describe("add_post tool", () => {
     await expect(addPostTool({ board, agent: "logs" }).invoke(input)).rejects.toThrow();
     expect(await board.listAllPosts()).toEqual([]);
   });
+});
+
+describe("submit_finding tool", () => {
+  const result = {
+    cause: "the app has no database URL",
+    evidence: 'exit code 1, last log line "FATAL: DATABASE_URL is not set"',
+    notVisible: "the pod's environment is not visible",
+  };
+
+  /** A board with one task already claimed by logs, and the tool bound to it. */
+  async function claimedTask() {
+    const board = createMemoryBoard();
+    const taskId = await board.addTask("triage", task.description, "logs");
+    await board.claimTask("logs", taskId);
+    return { board, taskId, tool: submitFindingTool({ board, agent: "logs", taskId }) };
+  }
+
+  it("posts one finding for the task and completes it", async () => {
+    const { board, taskId, tool } = await claimedTask();
+
+    await tool.invoke(result);
+
+    expect((await board.listAllTasks())[0]).toMatchObject({ status: "closed" });
+    expect(await board.listAllPosts()).toEqual([
+      {
+        author: "logs",
+        type: "finding",
+        taskId,
+        text: `Cause: ${result.cause}\nNot visible: ${result.notVisible}`,
+        evidence: result.evidence,
+      },
+    ]);
+  });
+
+  it("refuses a second result for the same task", async () => {
+    const { board, tool } = await claimedTask();
+    await tool.invoke(result);
+
+    await expect(tool.invoke(result)).rejects.toThrow(/already/);
+    expect(await board.listAllPosts()).toHaveLength(1);
+  });
+
+  it("refuses an agent that did not claim the task, and posts nothing", async () => {
+    const { board, taskId } = await claimedTask();
+
+    await expect(submitFindingTool({ board, agent: "events", taskId }).invoke(result)).rejects.toThrow();
+    expect(await board.listAllPosts()).toEqual([]);
+    expect((await board.listAllTasks())[0]).toMatchObject({ status: "inProgress" });
+  });
+
+  it.each(["cause", "evidence", "notVisible"] as const)(
+    "rejects a result without %s: the task stays in progress",
+    async (field) => {
+      const { board, tool } = await claimedTask();
+      const { [field]: _left, ...incomplete } = result;
+
+      await expect(tool.invoke(incomplete)).rejects.toThrow();
+      await expect(tool.invoke({ ...result, [field]: "" })).rejects.toThrow();
+      expect((await board.listAllTasks())[0]).toMatchObject({ status: "inProgress" });
+      expect(await board.listAllPosts()).toEqual([]);
+    },
+  );
 });

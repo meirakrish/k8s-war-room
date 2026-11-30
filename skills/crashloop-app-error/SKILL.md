@@ -47,5 +47,6 @@ Not visible: the pod's environment, config and secrets are not visible with the 
 ```
 
 - Always write all four lines.
+- If you have the `submit_finding` tool, put the text after `Cause:` in `cause`, the text after `Evidence:` in `evidence` and the text after `Not visible:` in `notVisible`. The `Pod` line is not needed, because the task names the pod. Each field is under 500 characters.
 - If the log is empty, or the tool could not read it (for example "unable to retrieve container logs"), that text is not a log line. Write `Cause: not determined: the logs could not be read.` In the Evidence line, write `logs empty` or `logs could not be read ("<the tool's error>")` in place of `last log line "<line>"`.
 - Do not recommend a fix.

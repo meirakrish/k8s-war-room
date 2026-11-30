@@ -47,5 +47,6 @@ Not visible: the memory limit and the actual usage are not visible with the avai
 ```
 
 - Always write all four lines. The last line is required in every report, even if the rest is short.
+- If you have the `submit_finding` tool, put the text after `Cause:` in `cause`, the text after `Evidence:` in `evidence` and the text after `Not visible:` in `notVisible`. The `Pod` line is not needed, because the task names the pod. Each field is under 500 characters.
 - If the log is empty, or the tool could not read it (for example "unable to retrieve container logs"), that text is not a log line. Write `logs empty` or `logs could not be read ("<the tool's error>")` in the Evidence line, in place of `last log line "<line>"`. The Cause line stays the same, because the reason `OOMKilled` confirms it.
 - Do not recommend a new limit.

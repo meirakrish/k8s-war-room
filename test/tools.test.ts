@@ -183,6 +183,29 @@ describe("pod_logs tool", () => {
     );
   });
 
+  // `--previous` gets the sentence, and the plain command gets the log, as seen on a just-terminated container.
+  const previousIsGone = `case "$*" in *--previous*) printf "unable to retrieve container logs for containerd://0123abc";; *) echo "FATAL: DATABASE_URL is not set";; esac`;
+
+  it("falls back to the current log when the previous one is gone, and says so", async () => {
+    await useFakeKubectl(previousIsGone);
+    const tool = podLogsTool({ context: "war-room" });
+
+    const text = String(await tool.invoke({ namespace: "shop", pod: "checkout-1", previous: true }));
+
+    expect(text.split("\n")[0]).toContain("previous run's log is not available");
+    expect(text).toContain("FATAL: DATABASE_URL is not set");
+    expect(text).not.toContain("unable to retrieve");
+  });
+
+  it("adds no note when the previous log is there", async () => {
+    await useFakeKubectl(`echo "FATAL: from the previous run"`);
+    const tool = podLogsTool({ context: "war-room" });
+
+    const text = String(await tool.invoke({ namespace: "shop", pod: "checkout-1", previous: true }));
+
+    expect(text.trim()).toBe("FATAL: from the previous run");
+  });
+
   it("still returns a log that only mentions that sentence in the middle of other lines", async () => {
     await useFakeKubectl(`echo "starting"; echo "note: unable to retrieve container logs for x"; echo "done"`);
     const tool = podLogsTool({ context: "war-room" });

@@ -45,3 +45,35 @@ export const addPostTool = (_opts: { board: Board; agent: string; taskId?: strin
       schema: addPostToolSchema,
     },
   );
+
+// The parts of a result, one field each, so a missing part is rejected by the schema.
+const resultField = (what: string) => z.string().min(5).max(500, "Must be at most 500 characters").describe(what);
+
+export const submitFindingSchema = z.object({
+  cause: resultField("The cause in plain words, or 'not determined: ...' when the tools do not show it"),
+  evidence: resultField("What the cause rests on: reason, exit code, restart count, the quoted log line"),
+  notVisible: resultField("What the tools cannot show about this pod"),
+});
+
+/**
+ * The only way an agent delivers the result of its task: it completes the task and posts the finding.
+ * The agent must have claimed the task. A task that is already completed is refused, so there is one result per task.
+ */
+export const submitFindingTool = (_opts: { board: Board; agent: string; taskId: string }): StructuredToolInterface =>
+  tool(
+    async ({ cause, evidence, notVisible }: { cause: string; evidence: string; notVisible: string }) => {
+      if (!(await _opts.board.completeTask(_opts.agent, _opts.taskId))) {
+        throw new Error("This task is not yours to complete, or its result was already submitted");
+      }
+      const text = `Cause: ${cause}\nNot visible: ${notVisible}`;
+      await _opts.board.addPost(_opts.agent, "finding", text, evidence, _opts.taskId);
+      return "finding submitted, the task is complete";
+    },
+    {
+      name: "submit_finding",
+      description:
+        "Delivers the result of your task and completes it. Call it once, after you have looked at the evidence. " +
+        "This is the only thing the team sees from you. Report only what the tools and the task showed.",
+      schema: submitFindingSchema,
+    },
+  );
