@@ -7,36 +7,96 @@ putting the evidence together: the pod's state, its logs, the cluster events, so
 For example, `checkout` shows `Error` and its logs say `DATABASE_URL is not set`, while `recommender` shows
 `CrashLoopBackOff` but was really `OOMKilled`, which only the last termination state reveals.
 
-k8s-war-room does that investigation with a team of agents. It hands the engineer the likely cause, the evidence for
-it, and a proposed fix. Nothing changes in the cluster until the engineer approves it.
+k8s-war-room does that investigation with a team of agents. It hands the engineer the likely cause and the evidence for
+it. The goal is to also propose a fix, with nothing changing in the cluster until the engineer approves it.
+
+**Where it stands:** the investigation works, with agents that communicate through a board served over MCP. Proposing
+and applying fixes is not built yet. There is no agent framework: the agent loop is written by hand
+([src/agents/loop.ts](src/agents/loop.ts)).
+
+## Running it
+
+You need Node 22.19 or newer, [pnpm](https://pnpm.io), [minikube](https://minikube.sigs.k8s.io), `kubectl`, and
+[Ollama](https://ollama.com) with the `qwen3.5:9b` model.
+
+```bash
+pnpm install
+ollama pull qwen3.5:9b
+
+# a cluster with healthy pods and three broken ones (healthy.yaml first: it creates the namespace)
+minikube start -p war-room
+kubectl --context war-room apply -f cluster/healthy.yaml
+kubectl --context war-room apply -f cluster/broken.yaml
+
+pnpm war-room            # the team: prints the board
+pnpm war-room --verbose  # the same, with the model's messages
+pnpm investigate         # a single agent doing the whole job, for comparison
+```
+
+The cluster context (`war-room`) and the namespace (`shop`) are set in [src/team.ts](src/team.ts). `LLM_MODEL` and
+`OLLAMA_HOST` change the model and where Ollama runs. Only `qwen3.5:9b` has been tried.
+
+Part of a real run:
+
+```
+checkout-d6466c98c-zn5qd  [closed by logs]
+  task:        Namespace: shop, Pod: checkout-d6466c98c-zn5qd, ... reason: CrashLoopBackOff, last reason: Error, ...
+  logs:        [finding] Cause: DATABASE_URL is not set
+               Not visible: the pod's environment, config and secrets are not visible with the available tools.
+  evidence:    reason CrashLoopBackOff, exit code 1, restart count 594, last log line "FATAL: DATABASE_URL is not set"
+```
+
+Tests need neither a cluster nor a model:
+
+```bash
+pnpm test
+pnpm typecheck
+pnpm format:check
+```
 
 ## The agents
 
-An agent is an LLM with a short job description and a small set of tools. Splitting the work across agents keeps each
-one focused, lets the investigators run in parallel, and lets only one agent ever change the cluster.
+An agent has a narrow job and a small set of tools. Splitting the work keeps each one focused, and will let only one
+of them ever change the cluster.
 
-| Agent      | Job                                                          | Can it change the cluster? |
-| ---------- | ------------------------------------------------------------ | -------------------------- |
-| Triage     | Reads the incident, posts hypotheses and investigation tasks | No                         |
-| Logs       | Reads pod logs and reports what they show                    | No                         |
-| Events     | Reads cluster events and rollouts                            | No                         |
-| Web        | Searches the web for the error message                       | No                         |
-| Remediator | Proposes a fix for the leading hypothesis                    | Only after approval        |
-| Reviewer   | Checks the proposed fix before the engineer sees it          | No                         |
+| Agent      | Job                                                 | Runs on | Status    |
+| ---------- | --------------------------------------------------- | ------- | --------- |
+| Triage     | Finds unhealthy pods and creates one task for each  | code    | built     |
+| Logs       | Takes pods that have run: reads their logs          | a model | built     |
+| Events     | Takes pods that never started: reads their events   | a model | built     |
+| Web        | Searches the web for the error message              | a model | not built |
+| Remediator | Proposes a fix; applies it only after approval      | a model | not built |
+| Reviewer   | Checks the proposed fix before the engineer sees it | a model | not built |
 
-The engineer is part of the loop: any write to the cluster waits for their approval.
+Triage started as a model and is now plain code. Which pods are unhealthy, which have logs and what is known about them
+are facts in the pod summary, and the model got them wrong: it created tasks for healthy pods and made up an exit code.
+Models are used where judgment is needed, which is reading the evidence.
 
 ## The board
 
-Agents never contact each other. They communicate only through the board, a shared place where they pick up tasks and
-post and read what they know: tasks, findings, hypotheses and decisions.
+Agents never contact each other. They communicate only through the board, which holds **tasks** (work to do) and
+**posts** (what someone learned).
 
-For example, Triage posts the hypothesis "the container crashes on startup" and opens a task to check the logs. The
-Logs agent claims that task and posts a finding with the log line as evidence. The Reviewer reads that finding later,
-without ever talking to the Logs agent.
+For example, Triage creates a task for the `checkout` pod. The Logs agent claims it, reads the logs and submits a
+finding with the log line as evidence. Whoever reads the board later sees both, without talking to either agent.
 
-Because everything goes through the board, you can read a whole incident in one place, and you can add or remove an
-agent without changing the others.
+The board enforces its own rules:
+
+- A task can be claimed once, and only by the agent it is for.
+- Only the agent that claimed a task can complete it.
+- A model completes its task by submitting a result with a cause, the evidence and what the tools cannot show. A task
+  without a result stays in progress and is tried once more.
+
+The board is its own program, `board-mcp`, an [MCP](https://modelcontextprotocol.io) server over stdio. The script
+starts it and uses it through the same `Board` interface as the in-memory version, and the same tests run against both.
+It keeps its data in memory, so each run starts empty.
+
+## Safety
+
+- **Read-only.** Every cluster call goes through one function that allows only `get`, `logs`, `describe` and `events`,
+  runs `kubectl` without a shell, and always names the cluster context.
+- **Model input is checked.** Namespaces and pod names must match Kubernetes naming rules before they reach `kubectl`.
+- **A model cannot choose who it is.** The agent name and the task id are fixed by code when its tools are created.
 
 ## Skills
 
@@ -50,7 +110,19 @@ so adding one needs no code change.
 | `image-pull-error`    | reason `ErrImagePull` or `ImagePullBackOff` | the registry's words say which cause it is; the model must not guess a fix       |
 | `crashloop-app-error` | reason `Error`, exit code 1, restarts       | only a log line is a cause; an exit code alone is not                            |
 
-The agent sees only each skill's name and one-line description in its system prompt. When a description matches what it
+An agent sees only each skill's name and one-line description in its system prompt. When a description matches what it
 sees, it calls the `load_skill` tool and gets the full runbook. This keeps the prompt short, and the model reads a
 runbook only when it needs it. The loader reads the folder once at startup and fails with the skill's name if a header
 is missing, or if the name does not match the folder.
+
+## Known limits
+
+- The findings have the right shape, but nothing checks that they are correct. That is the Reviewer's job.
+- A small local model varies between runs and does not always follow a runbook completely.
+- `pod_logs` does not choose a container, so pods with several containers are not handled.
+- `board-mcp` trusts the agent name its client sends, which is acceptable only for a local, single-user setup.
+
+## Next
+
+Remediator and Reviewer with an approval gate, persistent storage for the board (SQLite), a live view of the board,
+and evaluation runs against deliberately broken clusters.
