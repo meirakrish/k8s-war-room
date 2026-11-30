@@ -1,0 +1,67 @@
+import type { Board } from "../board/types.ts";
+import http from "node:http";
+import { fileURLToPath } from "node:url";
+import fs from "node:fs/promises";
+import path from "node:path";
+
+const hostname = "127.0.0.1";
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+export const startViewServer = async (board: Board, port: number): Promise<{ url: string; close(): Promise<void> }> => {
+  return new Promise((resolve, reject) => {
+    const server = http.createServer(async (req, res) => {
+      if (req.url === "/" && req.method === "GET") {
+        try {
+          const filePath = path.join(__dirname, "index.html");
+          const html = await fs.readFile(filePath, "utf8");
+          res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+          res.end(html);
+        } catch (err) {
+          res.writeHead(500, { "Content-Type": "text/html; charset=utf-8" });
+          res.end("Error loading index.html\n");
+        }
+      } else if (req.url === "/api/board" && req.method === "GET") {
+        try {
+          const tasks = await board.listAllTasks();
+          const posts = await board.listAllPosts();
+
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ tasks, posts }));
+        } catch (e) {
+          res.writeHead(500, { "Content-Type": "text/html; charset=utf-8" });
+          res.end("Error loading board data\n");
+        }
+      } else if (req.method && req.method !== "GET") {
+        res.writeHead(405, { "Content-Type": "text/plain" });
+        res.end("Not Allowed\n");
+      } else {
+        res.writeHead(404, { "Content-Type": "text/plain" });
+        res.end("Not Found\n");
+      }
+    });
+
+    server.on("error", (err) => {
+      return reject(err);
+    });
+
+    server.listen(port, hostname, () => {
+      const addressObj = server.address();
+
+      if (!addressObj) {
+        return reject("Server failed to start");
+      }
+
+      if (typeof addressObj === "string") {
+        return reject("Server failed to start");
+      }
+
+      const close = () =>
+        new Promise<void>((done) => {
+          server.close(() => done()); // no new connections; `done` runs once the open ones have ended
+          server.closeAllConnections(); // end the open ones now, so we do not wait for the browser to hang up
+        });
+      return resolve({ url: `http://${addressObj.address}:${addressObj.port}`, close });
+    });
+  });
+};

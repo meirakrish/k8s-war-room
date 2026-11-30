@@ -28,7 +28,7 @@ minikube start -p war-room
 kubectl --context war-room apply -f cluster/healthy.yaml
 kubectl --context war-room apply -f cluster/broken.yaml
 
-pnpm war-room            # the team: prints the board
+pnpm war-room            # the team: live view in the browser, board printed at the end; Ctrl+C to stop
 pnpm war-room --verbose  # the same, with the model's messages
 pnpm investigate         # a single agent doing the whole job, for comparison
 ```
@@ -36,7 +36,16 @@ pnpm investigate         # a single agent doing the whole job, for comparison
 The cluster context (`war-room`) and the namespace (`shop`) are set in [src/team.ts](src/team.ts). `LLM_MODEL` and
 `OLLAMA_HOST` change the model and where Ollama runs. Only `qwen3.5:9b` has been tried.
 
-Part of a real run:
+### Watching a run
+
+`pnpm war-room` prints the address of a live view, <http://127.0.0.1:5555>. It shows a card for each pod, with who has
+it and, once done, the cause, the evidence and what the tools cannot show. The page refreshes every second, so you can
+watch the tasks being worked on. The script keeps serving it after the agents finish, until you press Ctrl+C.
+
+The view only reads the board. It accepts connections from your own machine only, and shows everything on the board as
+plain text, because findings quote log lines and a log can contain anything.
+
+Part of a real run, as printed in the terminal:
 
 ```
 checkout-d6466c98c-zn5qd  [closed by logs]
@@ -121,8 +130,9 @@ is missing, or if the name does not match the folder.
 - A small local model varies between runs and does not always follow a runbook completely.
 - `pod_logs` does not choose a container, so pods with several containers are not handled.
 - `board-mcp` trusts the agent name its client sends, which is acceptable only for a local, single-user setup.
+- The live view exists only while the script runs, on port 5555, and has no login.
 
 ## Next
 
-Remediator and Reviewer with an approval gate, persistent storage for the board (SQLite), a live view of the board,
-and evaluation runs against deliberately broken clusters.
+Remediator and Reviewer with an approval gate, persistent storage for the board (SQLite) so past incidents can be
+viewed, and evaluation runs against deliberately broken clusters.
