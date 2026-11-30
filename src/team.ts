@@ -17,9 +17,11 @@ import { loadSkillTool } from "./skills/tool.ts";
 import { AIMessage } from "@langchain/core/messages";
 import { eventsSystemPrompt } from "./agents/events.ts";
 import type { WorkerAgent } from "./agents/workers.ts";
+import { startViewServer } from "./view/server.ts";
 
 const context = "war-room";
 const namespace = "shop";
+const serverPort = 5555;
 
 // llm-kit turns thinking off by default. With it off, qwen3.5 sometimes returned an empty reply instead of a tool call.
 const llm = await createLlmClient(resolveLlmConfig(), { think: true });
@@ -34,6 +36,22 @@ const board = await createMcpBoard(
     args: ["--disable-warning=ExperimentalWarning", join(import.meta.dirname, "mcp", "board-main.ts")],
   }),
 );
+
+const view = await startViewServer(board, serverPort).catch(async (error: NodeJS.ErrnoException) => {
+  await board.close();
+  if (error.code !== "EADDRINUSE") throw error;
+  console.error(`Port ${serverPort} is already in use. Is another war-room run still open? Stop it with Ctrl+C.`);
+  process.exit(1);
+});
+console.log("Board view:", view.url);
+
+// Registered before the agents start, so Ctrl+C cleans up at any moment.
+process.once("SIGINT", async () => {
+  console.log("\nCtrl+C detected. Cleaning up...");
+  await view.close();
+  await board.close(); // ends the board-mcp child process
+  process.exit(0);
+});
 
 // The model transcripts are long; they are for debugging: pnpm war-room --verbose
 const verbose = process.argv.includes("--verbose");
@@ -94,5 +112,5 @@ for (const { name: agent, systemPrompt, clusterTool } of agents) {
 }
 
 console.log(`\n${formatBoard(await board.listAllTasks(), await board.listAllPosts())}`);
-// ends the child process; without this the script would keep running
-await board.close();
+// The view server keeps the script running, so the page stays readable after the agents are done.
+console.log(`\nDone. The board view is still at ${view.url} . Press Ctrl+C to stop.`);

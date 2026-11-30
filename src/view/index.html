@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>k8s war room</title>
+    <style>
+      :root {
+        --bg: #f5f6f8;
+        --card: #ffffff;
+        --text: #1c2330;
+        --muted: #66707f;
+        --line: #dde1e8;
+        --open: #9a6700;
+        --working: #0b62c4;
+        --done: #1a7f45;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #12151b;
+          --card: #1b2029;
+          --text: #e6e9ef;
+          --muted: #98a2b3;
+          --line: #2c3340;
+          --open: #e3b341;
+          --working: #6cb0ff;
+          --done: #56d38a;
+        }
+      }
+      body {
+        margin: 0;
+        padding: 24px 16px;
+        background: var(--bg);
+        color: var(--text);
+        font:
+          15px/1.5 system-ui,
+          sans-serif;
+      }
+      main {
+        max-width: 880px;
+        margin: 0 auto;
+      }
+      h1 {
+        font-size: 20px;
+        margin: 0;
+      }
+      h2 {
+        font-size: 15px;
+        margin: 0;
+        overflow-wrap: anywhere;
+      }
+      #summary {
+        color: var(--muted);
+        margin: 4px 0 20px;
+      }
+      article {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-left: 4px solid var(--muted);
+        border-radius: 8px;
+        padding: 14px 16px;
+        margin-bottom: 12px;
+      }
+      article.open {
+        border-left-color: var(--open);
+      }
+      article.inProgress {
+        border-left-color: var(--working);
+      }
+      article.closed {
+        border-left-color: var(--done);
+      }
+      header {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        justify-content: space-between;
+      }
+      .status {
+        color: var(--muted);
+        font-size: 13px;
+      }
+      .label {
+        color: var(--muted);
+        font-size: 12px;
+        margin-top: 10px;
+      }
+      .value {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      .evidence {
+        font-family: ui-monospace, monospace;
+        font-size: 13px;
+      }
+      summary {
+        color: var(--muted);
+        font-size: 12px;
+        cursor: pointer;
+        margin-top: 10px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>k8s war room</h1>
+      <p id="summary">Loading the board…</p>
+      <div id="cards"></div>
+    </main>
+    <script>
+      // Everything on the board comes from a model or from pod logs, so it is only ever added as TEXT
+      // (textContent), never as HTML. A log line containing "<script>" must show up as those characters.
+      const POD_NAME = /\b[a-z0-9][a-z0-9-]*-[a-z0-9]{8,10}-[a-z0-9]{5}\b/;
+      const STATUS = { open: "waiting for", inProgress: "being worked on by", closed: "done by" };
+
+      function element(tag, className, text) {
+        const node = document.createElement(tag);
+        if (className) node.className = className;
+        if (text !== undefined) node.textContent = text;
+        return node;
+      }
+
+      function field(parent, label, value, className) {
+        parent.append(element("div", "label", label), element("div", "value " + (className || ""), value));
+      }
+
+      function card(heading, status, className) {
+        const article = element("article", className);
+        const header = element("header");
+        header.append(element("h2", "", heading), element("span", "status", status));
+        article.append(header);
+        return article;
+      }
+
+      function addPost(article, post) {
+        field(article, post.author + " · " + post.type, post.text);
+        field(article, "evidence", post.evidence, "evidence");
+      }
+
+      // which task descriptions the reader has opened, so a refresh does not close them
+      const opened = new Set();
+
+      function render({ tasks, posts }) {
+        const cards = tasks.map((task) => {
+          const heading = POD_NAME.exec(task.description)?.[0] ?? "task " + task.id;
+          const who = task.claimedBy ?? task.forAgent;
+          const article = card(heading, STATUS[task.status] + " " + who, task.status);
+
+          const results = posts.filter((post) => post.taskId === task.id);
+          results.forEach((post) => addPost(article, post));
+          if (results.length === 0) field(article, "result", "none yet");
+
+          const details = element("details");
+          details.open = opened.has(task.id);
+          details.addEventListener("toggle", () => (details.open ? opened.add(task.id) : opened.delete(task.id)));
+          details.append(element("summary", "", "task given to the agent"), element("div", "value", task.description));
+          article.append(details);
+          return article;
+        });
+
+        // posts that belong to no task
+        for (const post of posts.filter((p) => !tasks.some((t) => t.id === p.taskId))) {
+          const article = card(POD_NAME.exec(post.text)?.[0] ?? "general", "no task", "");
+          addPost(article, post);
+          cards.push(article);
+        }
+
+        document.getElementById("cards").replaceChildren(...cards);
+        const done = tasks.filter((task) => task.status === "closed").length;
+        document.getElementById("summary").textContent =
+          tasks.length === 0 ? "The board is empty." : done + " of " + tasks.length + " tasks done";
+      }
+
+      let shown = "";
+      async function refresh() {
+        try {
+          const response = await fetch("/api/board");
+          if (!response.ok) throw new Error("HTTP " + response.status);
+          const text = await response.text();
+          // redraw only when something changed, so selecting text is not interrupted every second
+          if (text !== shown) {
+            render(JSON.parse(text));
+            shown = text;
+          }
+        } catch {
+          // the script has stopped or the server is not there; keep what is on screen
+          document.getElementById("summary").textContent = "Not connected. Showing the last board received.";
+          shown = "";
+        }
+        setTimeout(refresh, 1000);
+      }
+      refresh();
+    </script>
+  </body>
+</html>
