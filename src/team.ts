@@ -2,11 +2,12 @@
 // then the board is printed. Run: pnpm war-room
 import { join } from "node:path";
 import { createLlmClient, resolveLlmConfig } from "@meirakrish/llm-kit";
+import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { runAgentLoop, type LoopOptions, type LoopResult } from "./agents/loop.ts";
 import { logsSystemPrompt } from "./agents/logs.ts";
 import { runWithRetry } from "./agents/retry.ts";
 import { triage } from "./agents/triage.ts";
-import { createMemoryBoard } from "./board/memory.ts";
+import { createMcpBoard } from "./mcp/board-client.ts";
 import { formatBoard } from "./board/view.ts";
 import { submitFindingTool } from "./board/tools.ts";
 import { eventsTool, listPodsTool, podLogsTool } from "./k8s/tools.ts";
@@ -26,7 +27,13 @@ console.log("model", llm.model);
 
 const skills = loadSkills(join(import.meta.dirname, "..", "skills"));
 const skillsDesc = describeSkills(skills);
-const board = createMemoryBoard();
+// The board lives in board-mcp, started here as a child process. It keeps the board in memory, so it ends with this run.
+const board = await createMcpBoard(
+  new StdioClientTransport({
+    command: process.execPath,
+    args: ["--disable-warning=ExperimentalWarning", join(import.meta.dirname, "mcp", "board-main.ts")],
+  }),
+);
 
 // The model transcripts are long; they are for debugging: pnpm war-room --verbose
 const verbose = process.argv.includes("--verbose");
@@ -87,3 +94,5 @@ for (const { name: agent, systemPrompt, clusterTool } of agents) {
 }
 
 console.log(`\n${formatBoard(await board.listAllTasks(), await board.listAllPosts())}`);
+// ends the child process; without this the script would keep running
+await board.close();
