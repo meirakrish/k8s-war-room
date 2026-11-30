@@ -1,43 +1,57 @@
-import type { BoardClient } from "../mcp/board-client.ts";
+// Triage puts tasks on the board. It is plain code, not a model: which pods are unhealthy, which of them have logs,
+// and what is known about them are all facts in the pod summary. A model got each of these wrong when it did them.
 
-export interface Incident {
-  pod: string;
-  namespace: string;
-  symptom: string;
+import { truncateMiddle } from "@meirakrish/llm-kit";
+import type { Board } from "../board/types.ts";
+import type { ContainerSummary, PodSummary } from "../k8s/pods.ts";
+import type { WorkerName } from "./workers.ts";
+
+const MAX_TEXT = 500;
+
+/** A completed pod is done, not broken. A Pending pod may have no containers listed yet, and is still not healthy. */
+const isUnhealthy = (pod: PodSummary): boolean =>
+  pod.phase !== "Succeeded" && (pod.phase === "Pending" || pod.readyCount < pod.totalCount);
+
+/** True if the container has run at least once, so it has logs to read. */
+const hasRun = (c: ContainerSummary): boolean =>
+  c.state === "running" || c.state === "terminated" || c.restartCount > 0 || c.lastReason !== undefined;
+
+/** Only the facts the cluster reported. A field it did not report is left out, never filled in. */
+function facts(c: ContainerSummary): string {
+  const fields: [string, string | number | undefined][] = [
+    ["container", c.name],
+    ["state", c.state],
+    ["reason", c.reason],
+    ["exit code", c.exitCode],
+    ["last reason", c.lastReason],
+    ["last exit code", c.lastExitCode],
+    ["restart count", c.restartCount],
+  ];
+  return fields
+    .filter(([, value]) => value !== undefined)
+    .map(([label, value]) => `${label}: ${value}`)
+    .join(", ");
 }
 
 /**
- * Fake Triage (no LLM). It plays the role the real one will: turn an incident into hypotheses and investigation tasks.
- * Everything it does goes through board-mcp, and it never mentions another agent by name. It writes tasks to the
- * board and trusts that *someone* with the right skill will claim them.
- *
- * Shape on the board:
- *   incident (root task, owned by triage)
- *     |- hypothesis posts (what might be wrong)
- *     |- investigate_logs   (child task)
- *     `- investigate_events (child task)
+ * For every unhealthy pod, one task: for the logs agent if one of its containers has run, otherwise for the events
+ * agent, because there are no logs to read and the events say why it never started. Healthy pods get nothing.
  */
-export async function runTriage(board: BoardClient, incident: Incident, name = "triage") {
-  const root = await board.createTask({ agent: name, type: "incident", input: { ...incident } });
-  const claim = await board.claimTask(name, root.id);
-  if (!claim.claimed) throw new Error(`triage could not claim its own incident task: ${claim.reason}`);
+export async function triage(board: Board, namespace: string, pods: readonly PodSummary[]): Promise<void> {
+  for (const pod of pods.filter(isUnhealthy)) {
+    const broken = (pod.containers ?? []).filter((c) => !c.ready);
+    const ran = broken.filter(hasRun);
+    const where = `Namespace: ${namespace}, Pod: ${pod.name}`;
 
-  const hypotheses = [
-    "Container is crash-looping because the process exits on startup",
-    "Container was OOMKilled: memory limit is lower than actual usage",
-    "Bad rollout: the latest image or config change broke the pod",
-  ];
-  for (const h of hypotheses) {
-    await board.post({ agent: name, taskId: root.id, kind: "hypothesis", content: h });
+    // For a pod that never started, the container's message holds the registry or runtime error.
+    const known =
+      ran.length > 0
+        ? ran.map(facts)
+        : broken.map((c) => [facts(c), c.message && `message: "${c.message}"`].filter(Boolean).join(", "));
+    const details = known.join("; ") || "no container status yet";
+
+    const description = `${where}, phase: ${pod.phase}, ${details}`;
+    const forAgent: WorkerName = ran.length > 0 ? "logs" : "events";
+    await board.addTask("triage", truncateMiddle(description, MAX_TEXT), forAgent);
   }
-
-  const spawned = [];
-  for (const type of ["investigate_logs", "investigate_events"]) {
-    const child = await board.createTask({ agent: name, type, parentId: root.id, input: { ...incident } });
-    spawned.push(child.id);
-  }
-
-  // In this milestone, triage's own work ends once the investigation is queued.
-  await board.completeTask({ agent: name, taskId: root.id, status: "done", result: { spawned } });
-  return { rootId: root.id, spawned };
 }

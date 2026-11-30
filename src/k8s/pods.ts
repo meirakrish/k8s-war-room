@@ -1,106 +1,114 @@
 import { truncateMiddle } from "@meirakrish/llm-kit";
 
-/**
- * Why summarise at all? `kubectl get pods -o json` is ~10 KB per pod, mostly noise (managed fields, UIDs, probes).
- * Whatever a tool returns goes into the model's context window, so a tool's job is to return the *few facts that
- * matter*, not everything it can. This is the main lever on both cost and answer quality.
- */
+type PodState = "running" | "waiting" | "terminated";
+
 export interface ContainerSummary {
   name: string;
-  image: string;
-  /** What the container is doing right now. */
-  state: { kind: "running" | "waiting" | "terminated"; reason?: string; message?: string; exitCode?: number };
-  /** How the previous run ended. Often holds the real cause (e.g. OOMKilled) while `state` just says CrashLoopBackOff. */
-  lastTerminated?: { reason?: string; exitCode?: number };
-  restarts: number;
+  state: PodState;
+  ready: boolean;
+  reason?: string;
+  message?: string;
+  restartCount: number;
+  exitCode?: number;
+  lastReason?: string;
+  lastExitCode?: number;
 }
 
 export interface PodSummary {
   name: string;
   phase: string;
-  ready: string;
-  containers: ContainerSummary[];
+  readyCount: number;
+  totalCount: number;
+  containers?: ContainerSummary[];
+}
+
+interface RawState {
+  message?: string;
+  reason?: string;
+  exitCode?: number;
+}
+
+interface RawContainerStatus {
+  name: string;
+  ready: boolean;
+  restartCount: number;
+  state: Record<string, RawState>;
+  lastState?: Record<string, RawState>;
 }
 
 interface RawPod {
-  metadata: { name: string };
+  metadata: {
+    name: string;
+  };
   status: {
     phase: string;
-    containerStatuses?: {
-      name: string;
-      image: string;
-      ready: boolean;
-      restartCount: number;
-      state: Record<string, { reason?: string; message?: string; exitCode?: number }>;
-      lastState?: Record<string, { reason?: string; exitCode?: number }>;
-    }[];
+    containerStatuses?: RawContainerStatus[];
   };
 }
 
-// {type, reason, object, message, count, lastSeen}
+const MAX_MESSAGE_LENGTH = 500;
 
-interface RawEvent {
-  type: string;
-  reason: string;
-  involvedObject: { name: string; namespace: string; kind: string };
-  message: string;
-  count?: number;
-  lastTimestamp: string | null;
-}
-
-export interface EventSummary {
-  type: string;
-  reason: string;
-  object: { name: string; namespace: string; kind: string };
-  message: string;
-  count?: number;
-  lastSeen: string | null;
-}
-
-export function summarizePods(list: { items: RawPod[] }): PodSummary[] {
-  return list.items.map((pod) => {
-    const statuses = pod.status.containerStatuses ?? [];
+export const summarizePods = (podList: { items: RawPod[] }): PodSummary[] => {
+  const xx = podList.items.map((x) => {
     return {
-      name: pod.metadata.name,
-      phase: pod.status.phase,
-      ready: `${statuses.filter((s) => s.ready).length}/${statuses.length}`,
-      containers: statuses.map((s) => {
-        const [stateKind, d] = Object.entries(s.state)[0] ?? ["waiting", {}];
-        const last = s.lastState?.terminated;
-        return {
-          name: s.name,
-          image: s.image,
-          state: {
-            kind: stateKind as ContainerSummary["state"]["kind"],
-            ...(d.reason && { reason: d.reason }),
-            // Messages can be long (image pull errors repeat the full registry path); keep the head and the tail.
-            ...(d.message && { message: truncateMiddle(d.message, 300) }),
-            ...(d.exitCode !== undefined && { exitCode: d.exitCode }),
-          },
-          ...(last && { lastTerminated: { reason: last.reason, exitCode: last.exitCode } }),
-          restarts: s.restartCount,
-        };
-      }),
+      name: x.metadata.name,
+      phase: x.status.phase,
+      containers: !x.status.containerStatuses
+        ? undefined
+        : x.status.containerStatuses.map((y) => {
+            let lastReason: string | undefined;
+            let lastExitCode: number | undefined;
+
+            let entry = Object.entries(y.state)[0];
+            if (!entry) throw new Error(`container ${y.name} has no state`);
+            const [state, details]: [string, RawState] = entry;
+
+            if (y.lastState) {
+              let lastEntry = Object.entries(y.lastState)[0];
+              if (lastEntry) {
+                const [, lastDetails]: [string, RawState] = lastEntry;
+                lastReason = lastDetails.reason;
+                lastExitCode = lastDetails.exitCode;
+              }
+            }
+
+            const cs: ContainerSummary = {
+              name: y.name,
+              state: state as PodState,
+              ready: y.ready,
+              restartCount: y.restartCount,
+            };
+
+            if (details.message) {
+              cs.message = truncateMiddle(details.message, MAX_MESSAGE_LENGTH);
+            }
+            if (typeof details.exitCode !== "undefined") {
+              cs.exitCode = details.exitCode;
+            }
+            if (details.reason) {
+              cs.reason = details.reason;
+            }
+
+            if (lastReason) {
+              cs.lastReason = lastReason;
+            }
+
+            if (typeof lastExitCode !== "undefined") {
+              cs.lastExitCode = lastExitCode;
+            }
+
+            return cs;
+          }),
     };
   });
-}
 
-export function summarizeEvents(list: { items: RawEvent[] }): EventSummary[] {
-  return list.items
-    .map((event) => {
-      return {
-        type: event.type,
-        reason: event.reason,
-        object: {
-          kind: event.involvedObject.kind,
-          name: event.involvedObject.name,
-          namespace: event.involvedObject.namespace,
-        },
+  const ps: PodSummary[] = [];
 
-        message: event.message,
-        count: event.count,
-        lastSeen: event.lastTimestamp,
-      };
-    })
-    .sort((a, b) => Date.parse(a.lastSeen || "0") - Date.parse(b.lastSeen || "0"));
-}
+  for (const yy of xx) {
+    const readyCount = yy.containers ? yy.containers.filter((z) => z.ready).length : 0;
+    const totalCount = yy.containers ? yy.containers.length : 0;
+    ps.push({ ...yy, readyCount, totalCount });
+  }
+
+  return ps;
+};

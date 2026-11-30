@@ -1,98 +1,128 @@
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+// board-mcp: offers the board's operations as MCP tools. It only passes calls on; the rules live in the board.
+import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { Board, BoardError } from "../board/board.ts";
-import { POST_KINDS, type Json } from "../board/types.ts";
+import type { Board } from "../board/types.ts";
 
-// zod schema for "any JSON value", used for the free-form input / result / evidence fields.
-const json: z.ZodType<Json> = z.lazy(() =>
-  z.union([z.null(), z.boolean(), z.number(), z.string(), z.array(json), z.record(z.string(), json)]),
-);
-
-const agent = z.string().min(1).describe("Your agent name, e.g. 'triage' or 'investigator-1'");
-
-/** Every tool replies with JSON text. A BoardError (caller mistake) comes back as a tool error the agent can read. */
-const reply = (value: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(value) }] });
-
-async function guarded<T>(fn: () => T) {
-  try {
-    return reply(fn());
-  } catch (err) {
-    if (err instanceof BoardError) {
-      return { isError: true, content: [{ type: "text" as const, text: `${err.code}: ${err.message}` }] };
-    }
-    throw err;
-  }
-}
-
-/**
- * Builds the board-mcp server over a Board. The five tools below are the *entire* interface agents have to the shared
- * state; there is deliberately no tool to read events or list all tasks (those are for the UI and tests, not for agents
- * deciding what to do next).
- */
 export function createBoardServer(board: Board): McpServer {
   const server = new McpServer({ name: "board-mcp", version: "0.1.0" });
 
+  // Every tool answers with its result as JSON text. A board method that returns nothing answers "null".
+
+  // The example tool: name, then what it is and what it accepts, then what it does.
   server.registerTool(
-    "create_task",
+    "add_task",
     {
-      description:
-        "Open a new task on the board for another agent to claim. Use parent_id to link it to a task it came from.",
-      inputSchema: {
-        agent,
-        type: z.string().min(1).describe("What kind of work this is, e.g. 'investigate_logs'"),
-        input: json.optional().describe("Whatever the claiming agent needs to do the work"),
-        parent_id: z.number().int().optional().describe("The task this one was spawned from"),
-      },
+      description: "Creates an open task on the board for an agent, and returns the new task's id.",
+      // checked before the function below runs; a call that does not match never reaches the board
+      inputSchema: z.object({
+        agent: z.string().min(1),
+        description: z.string().min(1),
+        forAgent: z.string().min(1),
+      }),
     },
-    ({ agent, type, input, parent_id }) =>
-      guarded(() => board.createTask({ actor: agent, type, input, parentId: parent_id })),
+    async ({ agent, description, forAgent }) => {
+      const id = await board.addTask(agent, description, forAgent);
+      return { content: [{ type: "text", text: JSON.stringify(id) }] };
+    },
+  );
+
+  server.registerTool(
+    "list_all_tasks",
+    {
+      description: "Lists all tasks on the board",
+    },
+    async () => {
+      const tasks = await board.listAllTasks();
+      return { content: [{ type: "text", text: JSON.stringify(tasks) }] };
+    },
   );
 
   server.registerTool(
     "list_open_tasks",
     {
-      description: "List tasks nobody has claimed yet, oldest first. Optionally filter by type.",
-      inputSchema: { type: z.string().optional() },
+      description: "Lists all open tasks on the board for a specific agent",
+      inputSchema: z.object({
+        agent: z.string().min(1),
+      }),
     },
-    ({ type }) => guarded(() => board.listOpenTasks({ type })),
+    async ({ agent }) => {
+      const tasks = await board.listOpenTasks(agent);
+      return { content: [{ type: "text", text: JSON.stringify(tasks) }] };
+    },
   );
 
   server.registerTool(
     "claim_task",
     {
-      description:
-        "Atomically claim an open task. Exactly one agent can win. Returns {claimed: true, task} or {claimed: false, reason}; " +
-        "losing is normal, so just pick another task.",
-      inputSchema: { agent, task_id: z.number().int() },
+      description: "Claims a task on the board",
+      inputSchema: z.object({
+        agent: z.string().min(1),
+        taskId: z.string().min(1),
+      }),
     },
-    ({ agent, task_id }) => guarded(() => board.claimTask(task_id, agent)),
-  );
-
-  server.registerTool(
-    "post",
-    {
-      description:
-        "Post to a task: a finding, a hypothesis, a question, or a decision. Attach evidence when you have it.",
-      inputSchema: {
-        agent,
-        task_id: z.number().int(),
-        kind: z.enum(POST_KINDS),
-        content: z.string().min(1),
-        evidence: json.optional().describe("Supporting data: log lines, event names, URLs"),
-      },
+    async ({ agent, taskId }) => {
+      const res = await board.claimTask(agent, taskId);
+      return { content: [{ type: "text", text: JSON.stringify(res) }] };
     },
-    ({ agent, task_id, kind, content, evidence }) =>
-      guarded(() => board.post({ agent, taskId: task_id, kind, content, evidence })),
   );
 
   server.registerTool(
     "complete_task",
     {
-      description:
-        "Finish a task you claimed, as done or failed, with an optional result. Only the claiming agent may do this.",
-      inputSchema: { agent, task_id: z.number().int(), status: z.enum(["done", "failed"]), result: json.optional() },
+      description: "Updates task status to complete",
+      inputSchema: z.object({
+        agent: z.string().min(1),
+        taskId: z.string().min(1),
+      }),
     },
-    ({ agent, task_id, status, result }) => guarded(() => board.completeTask({ id: task_id, agent, status, result })),
+    async ({ agent, taskId }) => {
+      const res = await board.completeTask(agent, taskId);
+      return { content: [{ type: "text", text: JSON.stringify(res) }] };
+    },
+  );
+
+  server.registerTool(
+    "add_post",
+    {
+      description:
+        "Adds a post to the board: a finding, a hypothesis or a decision, linked to a task if taskId is given.",
+      inputSchema: z.object({
+        agent: z.string().min(1),
+        type: z.enum(["finding", "hypothesis", "decision"]),
+        text: z.string().min(1),
+        evidence: z.string().min(1),
+        taskId: z.string().min(1).optional(),
+      }),
+    },
+    async ({ agent, type, text, evidence, taskId }) => {
+      await board.addPost(agent, type, text, evidence, taskId);
+      return { content: [{ type: "text", text: JSON.stringify(null) }] };
+    },
+  );
+
+  server.registerTool(
+    "list_task_posts",
+    {
+      description: "Lists the posts of one task, oldest first.",
+      inputSchema: z.object({
+        taskId: z.string().min(1),
+      }),
+    },
+    async ({ taskId }) => {
+      const posts = await board.listTaskPosts(taskId);
+      return { content: [{ type: "text", text: JSON.stringify(posts) }] };
+    },
+  );
+
+  server.registerTool(
+    "list_all_posts",
+    {
+      description: "Lists every post on the board, oldest first.",
+    },
+    async () => {
+      const posts = await board.listAllPosts();
+      return { content: [{ type: "text", text: JSON.stringify(posts) }] };
+    },
   );
 
   return server;

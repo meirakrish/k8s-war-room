@@ -5,11 +5,15 @@ No agent framework: the orchestration loop is hand-written. See README.md for th
 
 ## How to work with me (this is a learning project)
 
-I write the important code myself (the agent loop, the k8s tools, skill content). Claude guides, reviews and debugs.
+We co-write this project from the start: "you type, I navigate". Claude explains the idea and the next small step, I write
+the code, Claude reviews and debugs. Claude types only boilerplate I ask for. Earlier work is kept as the git tag
+`v0-reference` (`git show v0-reference:<path>`).
 
 - Don't implement my task for me. Give a spec, hints and test descriptions. When debugging, say what was wrong and why,
   and fix only that.
 - Keep answers short. Answer the exact question first. No recaps of earlier turns.
+- When I ask for facts (e.g. a function's parameters), give only those facts. Do not add a usage example that solves my
+  current task, or anything else beyond what I asked.
 - Before using a term, check you have already explained it in this conversation. If not, explain it first: what it is,
   why it exists, then two small concrete examples side by side.
 - When two names look alike but live in different layers (e.g. MCP tool name vs the kubectl command), show both in a table.

@@ -1,188 +1,226 @@
-import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vitest";
-import { Board, BoardError } from "../src/board/board.ts";
-import { useTempDb } from "./helpers.ts";
+import { InMemoryTransport } from "@modelcontextprotocol/client";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createMemoryBoard } from "../src/board/memory.ts";
+import type { Board } from "../src/board/types.ts";
+import { createMcpBoard } from "../src/mcp/board-client.ts";
+import { createBoardServer } from "../src/mcp/board-server.ts";
 
-const newDb = useTempDb();
+// Every test below runs once for each implementation of Board: the rules must be the same for all of them.
+const closers: (() => Promise<void>)[] = [];
 
-describe("tasks", () => {
-  it("creates open tasks and lists them oldest first, optionally by type", () => {
-    const board = new Board();
-    const a = board.createTask({ actor: "triage", type: "investigate_logs", input: { pod: "x" } });
-    const b = board.createTask({ actor: "triage", type: "investigate_events" });
-    expect(a).toMatchObject({ status: "open", claimedBy: null, parentId: null, input: { pod: "x" }, result: null });
-    expect(board.listOpenTasks().map((t) => t.id)).toEqual([a.id, b.id]);
-    expect(board.listOpenTasks({ type: "investigate_events" }).map((t) => t.id)).toEqual([b.id]);
+const implementations: Record<string, () => Promise<Board>> = {
+  "memory board": async () => createMemoryBoard(),
+  // the client talking to a real board-mcp server, both in this process
+  "MCP board": async () => {
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await createBoardServer(createMemoryBoard()).connect(serverSide);
+    const board = await createMcpBoard(clientSide);
+    closers.push(() => board.close());
+    return board;
+  },
+};
+
+/** Makes a fresh, empty board of the implementation under test. */
+let makeBoard: () => Promise<Board>;
+
+afterEach(async () => {
+  await Promise.all(closers.splice(0).map((close) => close()));
+});
+
+/** A fresh board with one open task from triage for the logs agent. */
+async function boardWithOneTask() {
+  const board = await makeBoard();
+  const id = await board.addTask("triage", "check the logs of checkout", "logs");
+  return { board, id };
+}
+
+describe.each(Object.keys(implementations))("%s", (name) => {
+  beforeEach(() => {
+    makeBoard = implementations[name]!;
   });
 
-  it("links children to a parent and rejects a parent that does not exist", () => {
-    const board = new Board();
-    const root = board.createTask({ actor: "triage", type: "incident" });
-    expect(board.createTask({ actor: "triage", type: "x", parentId: root.id }).parentId).toBe(root.id);
-    expect(() => board.createTask({ actor: "triage", type: "x", parentId: 999 })).toThrow(BoardError);
-  });
+  describe("tasks", () => {
+    it("a new board is empty", async () => {
+      const board = await makeBoard();
 
-  it("walks open -> claimed -> done and stores the result", () => {
-    const board = new Board();
-    const t = board.createTask({ actor: "triage", type: "x" });
-    expect(board.claimTask(t.id, "inv")).toMatchObject({
-      claimed: true,
-      task: { status: "claimed", claimedBy: "inv" },
+      expect(await board.listAllTasks()).toEqual([]);
+      expect(await board.listAllPosts()).toEqual([]);
     });
-    expect(board.listOpenTasks()).toEqual([]);
-    const done = board.completeTask({ id: t.id, agent: "inv", status: "done", result: { ok: true } });
-    expect(done).toMatchObject({ status: "done", result: { ok: true } });
+
+    it("a new task is open, unclaimed, and keeps who created it and who it is for", async () => {
+      const { board, id } = await boardWithOneTask();
+
+      const [task] = await board.listAllTasks();
+
+      expect(task).toMatchObject({
+        id,
+        status: "open",
+        description: "check the logs of checkout",
+        author: "triage",
+        forAgent: "logs",
+      });
+      expect(task?.claimedBy).toBeUndefined();
+    });
+
+    it("every task gets its own id", async () => {
+      const board = await makeBoard();
+
+      const first = await board.addTask("triage", "a", "logs");
+      const second = await board.addTask("triage", "b", "logs");
+
+      expect(first).not.toBe(second);
+    });
+
+    it("lists only the open tasks that are for that agent", async () => {
+      const board = await makeBoard();
+      const forLogs = await board.addTask("triage", "logs of checkout", "logs");
+      await board.addTask("triage", "events of payments", "events");
+      const taken = await board.addTask("triage", "logs of recommender", "logs");
+      await board.claimTask("logs", taken);
+
+      const open = await board.listOpenTasks("logs");
+
+      expect(open.map((t) => t.id)).toEqual([forLogs]);
+    });
   });
 
-  it("supports failing a task", () => {
-    const board = new Board();
-    const t = board.createTask({ actor: "triage", type: "x" });
-    board.claimTask(t.id, "inv");
-    expect(board.completeTask({ id: t.id, agent: "inv", status: "failed" }).status).toBe("failed");
-  });
-});
+  describe("claimTask", () => {
+    it("claims an open task: it is in progress and remembers who took it", async () => {
+      const { board, id } = await boardWithOneTask();
 
-describe("claiming", () => {
-  it("lets exactly one of two agents claim a task", () => {
-    const board = new Board();
-    const t = board.createTask({ actor: "triage", type: "x" });
-    const first = board.claimTask(t.id, "a");
-    const second = board.claimTask(t.id, "b");
-    expect(first.claimed).toBe(true);
-    expect(second).toEqual({ claimed: false, reason: `task ${t.id} is already claimed by a` });
-    expect(board.getTask(t.id)?.claimedBy).toBe("a");
-  });
+      expect(await board.claimTask("logs", id)).toBe(true);
+      expect((await board.listAllTasks())[0]).toMatchObject({ status: "inProgress", claimedBy: "logs" });
+    });
 
-  it("does not let the same agent claim twice, nor claim a finished task", () => {
-    const board = new Board();
-    const t = board.createTask({ actor: "triage", type: "x" });
-    board.claimTask(t.id, "a");
-    expect(board.claimTask(t.id, "a").claimed).toBe(false);
-    board.completeTask({ id: t.id, agent: "a", status: "done" });
-    expect(board.claimTask(t.id, "b")).toMatchObject({ claimed: false, reason: expect.stringContaining("done") });
-  });
+    it("refuses a second claim on the same task", async () => {
+      const { board, id } = await boardWithOneTask();
+      await board.claimTask("logs", id);
 
-  it("reports a missing task as a lost claim, not a crash", () => {
-    expect(new Board().claimTask(42, "a")).toEqual({ claimed: false, reason: "task 42 does not exist" });
-  });
+      expect(await board.claimTask("logs", id)).toBe(false);
+    });
 
-  it("holds across separate connections to the same file (what separate agent processes get)", () => {
-    const path = newDb();
-    const one = new Board(path);
-    const two = new Board(path);
-    const t = one.createTask({ actor: "triage", type: "x" });
-    expect(one.claimTask(t.id, "a").claimed).toBe(true);
-    expect(two.claimTask(t.id, "b").claimed).toBe(false);
-    one.close();
-    two.close();
+    it("gives the task to only one of two claims made at the same moment", async () => {
+      const { board, id } = await boardWithOneTask();
+
+      const results = await Promise.all([board.claimTask("logs", id), board.claimTask("logs", id)]);
+
+      expect(results.filter(Boolean)).toHaveLength(1);
+    });
+
+    it("refuses an agent the task is not for, and leaves the task open", async () => {
+      const { board, id } = await boardWithOneTask();
+
+      expect(await board.claimTask("events", id)).toBe(false);
+      expect((await board.listAllTasks())[0]).toMatchObject({ status: "open" });
+    });
+
+    it("returns false for an unknown id", async () => {
+      const { board } = await boardWithOneTask();
+
+      expect(await board.claimTask("logs", "no-such-task")).toBe(false);
+    });
   });
 
-  it("gives each of many tasks to exactly one of many contending connections", () => {
-    const path = newDb();
-    const boards = ["a", "b", "c", "d"].map((name) => ({ name, board: new Board(path) }));
-    const ids = Array.from({ length: 20 }, () => boards[0]!.board.createTask({ actor: "t", type: "x" }).id);
+  describe("completeTask", () => {
+    it("lets the claimer complete its task", async () => {
+      const { board, id } = await boardWithOneTask();
+      await board.claimTask("logs", id);
 
-    const wins = new Map<number, string[]>(ids.map((id) => [id, []]));
-    for (const id of ids) {
-      for (const { name, board } of boards) if (board.claimTask(id, name).claimed) wins.get(id)!.push(name);
-    }
-    for (const winners of wins.values()) expect(winners).toHaveLength(1);
-    boards.forEach(({ board }) => board.close());
-  });
-});
+      expect(await board.completeTask("logs", id)).toBe(true);
+      expect((await board.listAllTasks())[0]).toMatchObject({ status: "closed", claimedBy: "logs" });
+    });
 
-describe("completing", () => {
-  it("only lets the claiming agent complete, and only once", () => {
-    const board = new Board();
-    const t = board.createTask({ actor: "triage", type: "x" });
-    expect(() => board.completeTask({ id: t.id, agent: "a", status: "done" })).toThrow(/not claimed/);
-    board.claimTask(t.id, "a");
-    expect(() => board.completeTask({ id: t.id, agent: "b", status: "done" })).toThrow(/claimed by a, not b/);
-    board.completeTask({ id: t.id, agent: "a", status: "done" });
-    expect(() => board.completeTask({ id: t.id, agent: "a", status: "done" })).toThrow(/is done, not claimed/);
-  });
-});
+    it("refuses anyone but the claimer", async () => {
+      const { board, id } = await boardWithOneTask();
+      await board.claimTask("logs", id);
 
-describe("posts", () => {
-  it("stores posts with evidence and returns them per task", () => {
-    const board = new Board();
-    const t = board.createTask({ actor: "triage", type: "x" });
-    const other = board.createTask({ actor: "triage", type: "x" });
-    board.post({ taskId: t.id, agent: "inv", kind: "finding", content: "oom", evidence: ["Killed process 1"] });
-    board.post({ taskId: other.id, agent: "inv", kind: "question", content: "which node?" });
-    expect(board.listPosts(t.id)).toMatchObject([{ kind: "finding", content: "oom", evidence: ["Killed process 1"] }]);
-    expect(board.listPosts()).toHaveLength(2);
-  });
+      expect(await board.completeTask("triage", id)).toBe(false);
+      expect((await board.listAllTasks())[0]).toMatchObject({ status: "inProgress" });
+    });
 
-  it("lets agents post on tasks they do not own, but not on missing tasks or with unknown kinds", () => {
-    const board = new Board();
-    const t = board.createTask({ actor: "triage", type: "x" });
-    board.claimTask(t.id, "a");
-    expect(board.post({ taskId: t.id, agent: "reviewer", kind: "decision", content: "ok" }).agent).toBe("reviewer");
-    expect(() => board.post({ taskId: 99, agent: "a", kind: "finding", content: "x" })).toThrow(/does not exist/);
-    expect(() => board.post({ taskId: t.id, agent: "a", kind: "gossip" as never, content: "x" })).toThrow(
-      /unknown post kind/,
-    );
-  });
-});
+    it("refuses a task nobody claimed, a second completion, and an unknown id", async () => {
+      const { board, id } = await boardWithOneTask();
+      expect(await board.completeTask("logs", id)).toBe(false);
 
-describe("event log", () => {
-  it("records every state change in order, with the actor", () => {
-    const board = new Board();
-    const t = board.createTask({ actor: "triage", type: "x" });
-    board.claimTask(t.id, "inv");
-    board.post({ taskId: t.id, agent: "inv", kind: "finding", content: "x" });
-    board.completeTask({ id: t.id, agent: "inv", status: "done" });
-    expect(board.listEvents().map((e) => [e.actor, e.type])).toEqual([
-      ["triage", "task_created"],
-      ["inv", "task_claimed"],
-      ["inv", "post_added"],
-      ["inv", "task_completed"],
-    ]);
+      await board.claimTask("logs", id);
+      await board.completeTask("logs", id);
+
+      expect(await board.completeTask("logs", id)).toBe(false);
+      expect(await board.completeTask("logs", "no-such-task")).toBe(false);
+    });
+
+    it("a closed task cannot be claimed again", async () => {
+      const { board, id } = await boardWithOneTask();
+      await board.claimTask("logs", id);
+      await board.completeTask("logs", id);
+
+      expect(await board.claimTask("logs", id)).toBe(false);
+    });
   });
 
-  it("does not log a lost claim or a rejected call", () => {
-    const board = new Board();
-    const t = board.createTask({ actor: "triage", type: "x" });
-    board.claimTask(t.id, "a");
-    board.claimTask(t.id, "b");
-    expect(() => board.completeTask({ id: t.id, agent: "b", status: "done" })).toThrow();
-    expect(board.listEvents()).toHaveLength(2);
+  describe("posts", () => {
+    it("keeps every field of a post", async () => {
+      const { board, id } = await boardWithOneTask();
+
+      await board.addPost("logs", "finding", "the app has no database URL", "FATAL: DATABASE_URL is not set", id);
+
+      expect(await board.listAllPosts()).toEqual([
+        {
+          author: "logs",
+          type: "finding",
+          text: "the app has no database URL",
+          evidence: "FATAL: DATABASE_URL is not set",
+          taskId: id,
+        },
+      ]);
+    });
+
+    it("accepts a post that belongs to no task", async () => {
+      const board = await makeBoard();
+
+      await board.addPost("triage", "decision", "three pods need a look", "list_pods");
+
+      const [post] = await board.listAllPosts();
+      expect(post?.taskId).toBeUndefined();
+    });
+
+    it("lists the posts of one task, in the order they were added", async () => {
+      const { board, id } = await boardWithOneTask();
+      await board.addPost("logs", "finding", "first", "e1", id);
+      await board.addPost("triage", "decision", "not about a task", "e2");
+      await board.addPost("logs", "hypothesis", "second", "e3", id);
+
+      const posts = await board.listTaskPosts(id);
+
+      expect(posts.map((p) => p.text)).toEqual(["first", "second"]);
+    });
   });
 
-  it("supports tailing with a cursor", () => {
-    const board = new Board();
-    board.createTask({ actor: "t", type: "x" });
-    const seen = board.listEvents().at(-1)!.id;
-    board.createTask({ actor: "t", type: "y" });
-    expect(board.listEvents(seen)).toHaveLength(1);
-  });
+  // Agents must change the board only through its operations.
+  describe("what the board returns is a copy", () => {
+    it("changing a returned task does not change the board", async () => {
+      const { board } = await boardWithOneTask();
 
-  it("is append-only: the database itself refuses UPDATE and DELETE", () => {
-    const path = newDb();
-    const board = new Board(path);
-    board.createTask({ actor: "t", type: "x" });
-    // A raw connection, bypassing the Board class, to prove the guarantee does not rely on application code.
-    const raw = new DatabaseSync(path);
-    expect(() => raw.exec("UPDATE events SET actor = 'mallory'")).toThrow(/append-only/);
-    expect(() => raw.exec("DELETE FROM events")).toThrow(/append-only/);
-    raw.close();
-    board.close();
-  });
-});
+      const [task] = await board.listAllTasks();
+      task!.status = "closed";
+      const [open] = await board.listOpenTasks("logs");
+      open!.forAgent = "events";
 
-describe("schema constraints", () => {
-  it("refuses states the status machine forbids, even from raw SQL", () => {
-    const path = newDb();
-    new Board(path).close();
-    const raw = new DatabaseSync(path);
-    const now = "2026-01-01T00:00:00Z";
-    expect(() =>
-      raw.exec(`INSERT INTO tasks (type, status, created_at, updated_at) VALUES ('x', 'bogus', '${now}', '${now}')`),
-    ).toThrow();
-    expect(() =>
-      raw.exec(`INSERT INTO tasks (type, status, created_at, updated_at) VALUES ('x', 'claimed', '${now}', '${now}')`),
-    ).toThrow(); // claimed with no owner
-    raw.close();
+      expect((await board.listAllTasks())[0]).toMatchObject({ status: "open", forAgent: "logs" });
+    });
+
+    it("changing a returned post or list does not change the board", async () => {
+      const { board, id } = await boardWithOneTask();
+      await board.addPost("logs", "finding", "original", "e", id);
+
+      const all = await board.listAllPosts();
+      all[0]!.text = "changed";
+      all.push({ author: "x", type: "finding", text: "extra", evidence: "e" });
+      (await board.listTaskPosts(id))[0]!.evidence = "changed";
+
+      const posts = await board.listAllPosts();
+      expect(posts).toHaveLength(1);
+      expect(posts[0]).toMatchObject({ text: "original", evidence: "e" });
+    });
   });
 });

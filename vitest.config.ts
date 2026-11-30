@@ -4,7 +4,5 @@ export default defineConfig({
   test: {
     // Git worktrees (e.g. of background agents) contain their own copy of the tests.
     exclude: [...configDefaults.exclude, ".claude/**"],
-    // Some tests spawn real board-mcp processes.
-    testTimeout: 20_000,
   },
 });

@@ -1,41 +1,32 @@
-export const TASK_STATUSES = ["open", "claimed", "done", "failed"] as const;
-export type TaskStatus = (typeof TASK_STATUSES)[number];
-
-export const POST_KINDS = ["finding", "hypothesis", "question", "decision"] as const;
-export type PostKind = (typeof POST_KINDS)[number];
-
-/** Anything JSON can carry. Task input/result and post evidence are free-form, stored as JSON text. */
-export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
+export type TaskStatus = "open" | "closed" | "inProgress";
+export type PostType = "finding" | "hypothesis" | "decision";
 
 export interface Task {
-  id: number;
-  type: string;
+  id: string;
   status: TaskStatus;
-  claimedBy: string | null;
-  parentId: number | null;
-  input: Json;
-  result: Json;
-  createdAt: string;
-  updatedAt: string;
+  description: string;
+  author: string;
+  claimedBy?: string;
+  forAgent: string;
 }
 
 export interface Post {
-  id: number;
-  taskId: number;
-  agent: string;
-  kind: PostKind;
-  content: string;
-  evidence: Json;
-  createdAt: string;
+  taskId?: string;
+  author: string;
+  text: string;
+  evidence: string;
+  type: PostType;
 }
 
-export interface BoardEvent {
-  id: number;
-  ts: string;
-  actor: string;
-  type: "task_created" | "task_claimed" | "task_completed" | "post_added";
-  taskId: number | null;
-  payload: Json;
-}
+export interface Board {
+  listOpenTasks(agent: string): Promise<Task[]>;
+  listAllTasks(): Promise<Task[]>;
 
-export type ClaimResult = { claimed: true; task: Task } | { claimed: false; reason: string };
+  addTask(agent: string, description: string, forAgent: string): Promise<string>;
+  claimTask(agent: string, taskId: string): Promise<boolean>;
+  completeTask(agent: string, taskId: string): Promise<boolean>;
+
+  addPost(agent: string, type: PostType, text: string, evidence: string, taskId?: string): Promise<void>;
+  listTaskPosts(taskId: string): Promise<Post[]>;
+  listAllPosts(): Promise<Post[]>;
+}
