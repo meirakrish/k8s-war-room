@@ -1,11 +1,13 @@
 import { type StructuredToolInterface, tool } from "@langchain/core/tools";
 import { z } from "zod";
+import { WORKER_NAMES } from "../agents/workers.ts";
 import type { Board, PostType } from "./types.ts";
 
-const agentList = ["logs"];
+// The agents a task can be for.
+const taskAgents = [...WORKER_NAMES];
 export const createTaskToolSchema = z.object({
   description: z.string().max(500, "Must be at most 500 characters").min(5),
-  forAgent: z.enum(agentList),
+  forAgent: z.enum(taskAgents),
 });
 
 export const addPostToolSchema = z.object({

@@ -1,9 +1,10 @@
-// Triage puts work on the board. It is plain code, not a model: which pods are unhealthy, which of them have logs,
+// Triage puts tasks on the board. It is plain code, not a model: which pods are unhealthy, which of them have logs,
 // and what is known about them are all facts in the pod summary. A model got each of these wrong when it did them.
 
 import { truncateMiddle } from "@meirakrish/llm-kit";
 import type { Board } from "../board/types.ts";
 import type { ContainerSummary, PodSummary } from "../k8s/pods.ts";
+import type { WorkerName } from "./workers.ts";
 
 const MAX_TEXT = 500;
 
@@ -33,8 +34,8 @@ function facts(c: ContainerSummary): string {
 }
 
 /**
- * For every unhealthy pod: a task for the logs agent if one of its containers has run, otherwise a post, because there
- * are no logs to read. Healthy pods get nothing.
+ * For every unhealthy pod, one task: for the logs agent if one of its containers has run, otherwise for the events
+ * agent, because there are no logs to read and the events say why it never started. Healthy pods get nothing.
  */
 export async function triage(board: Board, namespace: string, pods: readonly PodSummary[]): Promise<void> {
   for (const pod of pods.filter(isUnhealthy)) {
@@ -42,18 +43,15 @@ export async function triage(board: Board, namespace: string, pods: readonly Pod
     const ran = broken.filter(hasRun);
     const where = `Namespace: ${namespace}, Pod: ${pod.name}`;
 
-    if (ran.length > 0) {
-      const description = `${where}, ${ran.map(facts).join("; ")}`;
-      await board.addTask("triage", truncateMiddle(description, MAX_TEXT), "logs");
-      continue;
-    }
+    // For a pod that never started, the container's message holds the registry or runtime error.
+    const known =
+      ran.length > 0
+        ? ran.map(facts)
+        : broken.map((c) => [facts(c), c.message && `message: "${c.message}"`].filter(Boolean).join(", "));
+    const details = known.join("; ") || "no container status yet";
 
-    const evidence = broken.map((c) => [facts(c), c.message && `message: "${c.message}"`].filter(Boolean).join(", "));
-    await board.addPost(
-      "triage",
-      "finding",
-      `${where} never started (phase ${pod.phase}), so there are no logs to read.`,
-      truncateMiddle(evidence.join("; ") || `phase: ${pod.phase}, no container status yet`, MAX_TEXT),
-    );
+    const description = `${where}, phase: ${pod.phase}, ${details}`;
+    const forAgent: WorkerName = ran.length > 0 ? "logs" : "events";
+    await board.addTask("triage", truncateMiddle(description, MAX_TEXT), forAgent);
   }
 }

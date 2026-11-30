@@ -1,4 +1,5 @@
-// Runs the team once: Triage (code) puts work on the board, Logs (a model) does it, then the board is printed. Run: pnpm war-room
+// Runs the team once: Triage (code) puts work on the board, the model agents (see `agents`) do it one task at a time,
+// then the board is printed. Run: pnpm war-room
 import { join } from "node:path";
 import { createLlmClient, resolveLlmConfig } from "@meirakrish/llm-kit";
 import { runAgentLoop, type LoopOptions, type LoopResult } from "./agents/loop.ts";
@@ -8,19 +9,23 @@ import { triage } from "./agents/triage.ts";
 import { createMemoryBoard } from "./board/memory.ts";
 import { formatBoard } from "./board/view.ts";
 import { submitFindingTool } from "./board/tools.ts";
-import { listPodsTool, podLogsTool } from "./k8s/tools.ts";
+import { eventsTool, listPodsTool, podLogsTool } from "./k8s/tools.ts";
 import { describeSkills } from "./skills/describe.ts";
 import { loadSkills } from "./skills/loader.ts";
 import { loadSkillTool } from "./skills/tool.ts";
 import { AIMessage } from "@langchain/core/messages";
+import { eventsSystemPrompt } from "./agents/events.ts";
+import type { WorkerAgent } from "./agents/workers.ts";
 
 const context = "war-room";
 const namespace = "shop";
 
-const llm = await createLlmClient(resolveLlmConfig());
+// llm-kit turns thinking off by default. With it off, qwen3.5 sometimes returned an empty reply instead of a tool call.
+const llm = await createLlmClient(resolveLlmConfig(), { think: true });
 console.log("model", llm.model);
 
 const skills = loadSkills(join(import.meta.dirname, "..", "skills"));
+const skillsDesc = describeSkills(skills);
 const board = createMemoryBoard();
 
 // The model transcripts are long; they are for debugging: pnpm war-room --verbose
@@ -42,39 +47,42 @@ console.log("triage is looking at the namespace...");
 const pods = JSON.parse(String(await listPodsTool({ context }).invoke({ namespace })));
 await triage(board, namespace, pods);
 
-for (const task of await board.listAllTasks()) {
-  if (task.forAgent !== "logs") {
-    continue;
-  }
+// What differs between the model agents. Everything else (claim, run, retry, check) is the same for all of them.
+const agents: WorkerAgent[] = [
+  { name: "logs", systemPrompt: logsSystemPrompt, clusterTool: podLogsTool({ context }) },
+  { name: "events", systemPrompt: eventsSystemPrompt, clusterTool: eventsTool({ context }) },
+];
 
-  const claimRes: boolean = await board.claimTask("logs", task.id);
-  if (!claimRes) {
-    continue;
-  }
+for (const { name: agent, systemPrompt, clusterTool } of agents) {
+  for (const task of await board.listOpenTasks(agent)) {
+    const claimRes: boolean = await board.claimTask(agent, task.id);
+    if (!claimRes) {
+      continue;
+    }
 
-  const loopOptions: LoopOptions = {
-    llm,
-    system: logsSystemPrompt(describeSkills(skills)),
-    task: task.description,
-    tools: [
-      podLogsTool({ context }),
-      loadSkillTool(skills),
-      submitFindingTool({ board, agent: "logs", taskId: task.id }),
-    ],
-    maxSteps: 10,
-  };
-  console.log(`logs is working on task ${task.id}...`);
-  // submit_finding completes the task, so a closed task means the result is on the board.
-  const isDone = async () => (await board.listAllTasks()).some((t) => t.id === task.id && t.status === "closed");
-  const result = await runWithRetry(
-    () => runAgentLoop(loopOptions),
-    isDone,
-    (why, attempt) => console.warn(`logs, task ${task.id}, attempt ${attempt} of 2: ${why}`),
-  );
-  if (result) printTranscript(result);
+    const system = systemPrompt(skillsDesc);
+    const tools = [clusterTool, loadSkillTool(skills), submitFindingTool({ board, agent, taskId: task.id })];
 
-  if (!(await isDone())) {
-    console.warn(`task ${task.id} got no result, so it stays in progress`);
+    const loopOptions: LoopOptions = {
+      llm,
+      system,
+      task: task.description,
+      tools,
+      maxSteps: 10,
+    };
+    console.log(`agent[${agent}] is working on task ${task.id}...`);
+    // submit_finding completes the task, so a closed task means the result is on the board.
+    const isDone = async () => (await board.listAllTasks()).some((t) => t.id === task.id && t.status === "closed");
+    const result = await runWithRetry(
+      () => runAgentLoop(loopOptions),
+      isDone,
+      (why, attempt) => console.warn(`agent[${agent}], task ${task.id}, attempt ${attempt} of 2: ${why}`),
+    );
+    if (result) printTranscript(result);
+
+    if (!(await isDone())) {
+      console.warn(`task ${task.id} got no result, so it stays in progress`);
+    }
   }
 }
 

@@ -31,6 +31,14 @@ describe("create_task tool", () => {
     expect((await board.listAllTasks())[0]?.author).toBe("triage");
   });
 
+  it.each(["logs", "events"])("accepts a task for the %s agent", async (forAgent) => {
+    const board = createMemoryBoard();
+
+    await createTaskTool({ board, agent: "triage" }).invoke({ ...task, forAgent });
+
+    expect(await board.listOpenTasks(forAgent)).toHaveLength(1);
+  });
+
   it.each([
     ["an unknown agent", { ...task, forAgent: "log-agent" }],
     ["an empty description", { ...task, description: "" }],

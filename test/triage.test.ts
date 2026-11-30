@@ -17,32 +17,37 @@ describe("triage", () => {
   it("creates a logs task for each unhealthy pod that has run, and nothing for healthy pods", async () => {
     const { tasks } = await triaged(summarizePods(fixture));
 
-    expect(tasks).toHaveLength(2);
-    expect(tasks[0]!.description).toContain("Pod: checkout-");
-    expect(tasks[1]!.description).toContain("Pod: recommender-");
-    expect(tasks.every((t) => t.author === "triage" && t.forAgent === "logs")).toBe(true);
+    const logs = tasks.filter((t) => t.forAgent === "logs");
+    expect(logs).toHaveLength(2);
+    expect(logs[0]!.description).toContain("Pod: checkout-");
+    expect(logs[1]!.description).toContain("Pod: recommender-");
+    expect(tasks.every((t) => t.author === "triage")).toBe(true);
     expect(JSON.stringify(tasks)).not.toContain("frontend");
   });
 
   it("copies the facts into the task", async () => {
     const { tasks } = await triaged(summarizePods(fixture));
 
-    expect(tasks[1]!.description).toContain("last reason: OOMKilled");
-    expect(tasks[1]!.description).toContain("last exit code: 137");
-    expect(tasks[1]!.description).toContain("restart count: 4");
+    const recommender = tasks.find((t) => t.description.includes("Pod: recommender-"))!;
+    expect(recommender.description).toContain("last reason: OOMKilled");
+    expect(recommender.description).toContain("last exit code: 137");
+    expect(recommender.description).toContain("restart count: 4");
   });
 
-  it("posts, without a task, for a pod that never started, and invents no fields", async () => {
+  it("creates an events task for a pod that never started, with its error message, and invents no fields", async () => {
     const { tasks, posts } = await triaged(summarizePods(fixture));
 
-    expect(JSON.stringify(tasks)).not.toContain("payments");
-    expect(posts).toHaveLength(1);
-    expect(posts[0]!.text).toContain("Pod: payments-");
-    expect(posts[0]!.evidence).toContain("reason: ImagePullBackOff");
-    expect(posts[0]!.evidence).toContain("nginx:1.27-alpne");
-    expect(posts[0]!.evidence).not.toContain("exit code");
-    expect(posts[0]!.evidence).not.toContain("last reason");
-    expect(posts[0]!.evidence.length).toBeLessThanOrEqual(600);
+    const events = tasks.filter((t) => t.forAgent === "events");
+    expect(events).toHaveLength(1);
+    const { description } = events[0]!;
+    expect(description).toContain("Namespace: shop");
+    expect(description).toContain("Pod: payments-");
+    expect(description).toContain("reason: ImagePullBackOff");
+    expect(description).toContain("nginx:1.27-alpne"); // from the container's message
+    expect(description).not.toContain("exit code");
+    expect(description).not.toContain("last reason");
+    expect(description.length).toBeLessThanOrEqual(600); // the message is long, so it is cut
+    expect(posts).toEqual([]);
   });
 
   it("ignores a healthy pod that restarted before", async () => {
@@ -59,14 +64,15 @@ describe("triage", () => {
     expect(await triaged([restarted])).toEqual({ tasks: [], posts: [] });
   });
 
-  it("posts for a Pending pod with no container status yet, and ignores a completed pod", async () => {
+  it("creates an events task for a Pending pod with no container status yet, and ignores a completed pod", async () => {
     const pending: PodSummary = { name: "new-1", phase: "Pending", readyCount: 0, totalCount: 0 };
     const done: PodSummary = { name: "job-1", phase: "Succeeded", readyCount: 0, totalCount: 1 };
 
-    const { tasks, posts } = await triaged([pending, done]);
+    const { tasks } = await triaged([pending, done]);
 
-    expect(tasks).toEqual([]);
-    expect(posts).toHaveLength(1);
-    expect(posts[0]!.text).toContain("new-1");
+    expect(tasks).toHaveLength(1);
+    expect(tasks[0]).toMatchObject({ forAgent: "events", author: "triage" });
+    expect(tasks[0]!.description).toContain("Pod: new-1");
+    expect(tasks[0]!.description).toContain("Pending");
   });
 });
