@@ -37,7 +37,6 @@ export const lookupQuery = (taskDescription: string, evidence: string): string |
 
     return acc;
   }, {});
-  console.log("dic", dic);
 
   if (evidence.includes('last log line "')) {
     const idx = evidence.indexOf('last log line "');
