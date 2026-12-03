@@ -16,8 +16,9 @@ and applying fixes is not built yet. There is no agent framework: the agent loop
 
 ## Running it
 
-You need Node 22.19 or newer, [pnpm](https://pnpm.io), [minikube](https://minikube.sigs.k8s.io), `kubectl`, and
-[Ollama](https://ollama.com) with the `qwen3.5:9b` model.
+You need Node 22.19 or newer, [pnpm](https://pnpm.io), [minikube](https://minikube.sigs.k8s.io) with a container
+runtime for it (Docker Desktop, or Colima), a recent `kubectl` (the tools use `kubectl events`), and
+[Ollama](https://ollama.com) with the `qwen3.5:9b` model. Setup on macOS is below.
 
 ```bash
 pnpm install
@@ -54,6 +55,37 @@ checkout-d6466c98c-zn5qd  [closed by logs]
                Not visible: the pod's environment, config and secrets are not visible with the available tools.
   evidence:    reason CrashLoopBackOff, exit code 1, restart count 594, last log line "FATAL: DATABASE_URL is not set"
 ```
+
+### Setting up on macOS
+
+```bash
+brew install node pnpm kubectl minikube ollama
+
+# a container runtime for minikube: install Docker Desktop and open it once,
+# or use Colima instead: brew install colima docker && colima start
+
+git clone https://github.com/meirakrish/k8s-war-room.git
+cd k8s-war-room
+pnpm install
+
+ollama serve &                 # or open the Ollama app; it listens on http://localhost:11434
+ollama pull qwen3.5:9b         # several GB, and the model needs free memory to run
+```
+
+Then create the cluster as above, with `minikube start -p war-room --driver=docker`. The context that `kubectl` and
+the script use is named after the profile, so keep the name `war-room`. The images in `cluster/` (busybox, python, nginx)
+exist for Apple silicon.
+
+If something fails to start:
+
+| You see                                                          | Look at                                                                |
+| ---------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| a connection error to `localhost:11434`                          | Ollama is not running                                                  |
+| `kubectl` cannot reach the cluster, or `minikube` fails to start | Docker (or Colima) is not running; check `minikube status -p war-room` |
+| `Port 5555 is already in use`                                    | an earlier `pnpm war-room` is still open: stop it with Ctrl+C          |
+| every task stays `inProgress`, or replies are empty              | the model: see `docs/STATUS.md`, and try `--verbose`                   |
+
+Project status, the decisions behind the design and the plan are in [docs/STATUS.md](docs/STATUS.md).
 
 Tests need neither a cluster nor a model:
 
