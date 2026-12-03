@@ -36,7 +36,7 @@ pnpm investigate --context war-room         # a single agent doing the whole job
 
 `--context` is required: it names the cluster to investigate, and the script stops with an error without it. Use the name
 of your own context (`kubectl config get-contexts` lists them), for example `--context minikube`. The namespace (`shop`)
-is set in [src/team.ts](src/team.ts). `LLM_MODEL` and `OLLAMA_HOST` change the model and where Ollama runs. Only `qwen3.5:9b`
+is set in [src/war-room.ts](src/war-room.ts). `LLM_MODEL` and `OLLAMA_HOST` change the model and where Ollama runs. Only `qwen3.5:9b`
 has been tried.
 
 ### Watching a run

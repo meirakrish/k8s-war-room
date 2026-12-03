@@ -67,7 +67,7 @@ denied)`), or there is nothing to test it on.
 | A model finishes a task with `submit_finding`, which also completes the task   | "a post exists" proved nothing. The tool's fields (cause, evidence, not visible) must all be present.                                                                                                     |
 | A task without a result stays `inProgress` and gets one more try               | no silent "done"                                                                                                                                                                                          |
 | The model never supplies its own agent name or task id                         | fixed by code when the tool is created, so a model cannot post as someone else                                                                                                                            |
-| **Thinking is on** for the model (`think: true` in `team.ts`)                  | `llm-kit` turns it off by default, and `qwen3.5:9b` then returned an empty reply instead of a tool call on some tasks. Reproduced directly against Ollama.                                                |
+| **Thinking is on** for the model (`think: true` in `war-room.ts`)              | `llm-kit` turns it off by default, and `qwen3.5:9b` then returned an empty reply instead of a tool call on some tasks. Reproduced directly against Ollama.                                                |
 | `pod_logs` falls back to the current log when the previous one is gone         | when a container has just terminated, the previous run's log is already deleted and the error is in the current one                                                                                       |
 | The board is its own program (`board-mcp`), used through the `Board` interface | the same tests run against the memory board and the MCP board                                                                                                                                             |
 | stdio transport for `board-mcp`                                                | one script holds all agents, so one child process is enough. HTTP when something else must connect.                                                                                                       |
@@ -79,7 +79,7 @@ denied)`), or there is nothing to test it on.
 
 | Path                     | What                                                                                             |
 | ------------------------ | ------------------------------------------------------------------------------------------------ |
-| `src/team.ts`            | the `pnpm war-room` script: starts the board and the view, runs Triage, then each model agent    |
+| `src/war-room.ts`        | the `pnpm war-room` script: starts the board and the view, runs Triage, then each model agent    |
 | `src/args.ts`            | parses `--context` (required) and `--verbose` for both scripts                                   |
 | `src/investigate.ts`     | the older single-agent version, kept for comparison (`pnpm investigate`)                         |
 | `src/agents/`            | the loop, Triage (code), the Logs and Events prompts, the worker list, the retry                 |
@@ -93,7 +93,7 @@ denied)`), or there is nothing to test it on.
 ## Things that are easy to trip over
 
 - **`pnpm team` is a pnpm command**, not our script, which is why the script is called `war-room`.
-- **The cluster context is required: `--context <name>` (parsed in `src/args.ts`). The namespace (`shop`) and the view port (5555) are constants in `src/team.ts`.**
+- **The cluster context is required: `--context <name>` (parsed in `src/args.ts`). The namespace (`shop`) and the view port (5555) are constants in `src/war-room.ts`.**
 - **Pod restart counts grow** while a cluster runs, so numbers in old output differ from yours.
 - **`pod_logs` sometimes returns "unable to retrieve container logs"** for the previous run. It is handled (fallback, then
   an error the model reports), and is how the cause ends up "not determined" for a pod whose logs are gone.
