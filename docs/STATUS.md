@@ -24,7 +24,7 @@ Triage (code) ──tasks──▶ board (board-mcp) ◀──findings── Log
 | Agents: Triage (code), Logs, Events, with `submit_finding` and one retry                      | Evaluation and chaos runs (Phase D, deliberately last) |
 | Live view of the board in the browser                                                         |                                                        |
 
-261 tests, none of which needs a cluster or a model. CI runs typecheck, format check and tests on Node 22 and 24.
+268 tests, none of which needs a cluster or a model. CI runs typecheck, format check and tests on Node 22 and 24.
 
 ## Order of work
 
@@ -80,6 +80,7 @@ denied)`), or there is nothing to test it on.
 | Path                     | What                                                                                             |
 | ------------------------ | ------------------------------------------------------------------------------------------------ |
 | `src/team.ts`            | the `pnpm war-room` script: starts the board and the view, runs Triage, then each model agent    |
+| `src/args.ts`            | parses `--context` (required) and `--verbose` for both scripts                                   |
 | `src/investigate.ts`     | the older single-agent version, kept for comparison (`pnpm investigate`)                         |
 | `src/agents/`            | the loop, Triage (code), the Logs and Events prompts, the worker list, the retry                 |
 | `src/board/`             | the `Board` interface, the memory board, the tools given to models, the terminal view            |
@@ -92,7 +93,7 @@ denied)`), or there is nothing to test it on.
 ## Things that are easy to trip over
 
 - **`pnpm team` is a pnpm command**, not our script, which is why the script is called `war-room`.
-- **The cluster context (`war-room`), the namespace (`shop`) and the view port (5555) are constants in `src/team.ts`.**
+- **The cluster context is required: `--context <name>` (parsed in `src/args.ts`). The namespace (`shop`) and the view port (5555) are constants in `src/team.ts`.**
 - **Pod restart counts grow** while a cluster runs, so numbers in old output differ from yours.
 - **`pod_logs` sometimes returns "unable to retrieve container logs"** for the previous run. It is handled (fallback, then
   an error the model reports), and is how the cause ends up "not determined" for a pod whose logs are gone.

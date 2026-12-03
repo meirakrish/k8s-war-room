@@ -29,13 +29,15 @@ minikube start -p war-room
 kubectl --context war-room apply -f cluster/healthy.yaml
 kubectl --context war-room apply -f cluster/broken.yaml
 
-pnpm war-room            # the team: live view in the browser, board printed at the end; Ctrl+C to stop
-pnpm war-room --verbose  # the same, with the model's messages
-pnpm investigate         # a single agent doing the whole job, for comparison
+pnpm war-room --context war-room            # the team: live view in the browser, board printed at the end; Ctrl+C to stop
+pnpm war-room --context war-room --verbose  # the same, with the model's messages
+pnpm investigate --context war-room         # a single agent doing the whole job, for comparison
 ```
 
-The cluster context (`war-room`) and the namespace (`shop`) are set in [src/team.ts](src/team.ts). `LLM_MODEL` and
-`OLLAMA_HOST` change the model and where Ollama runs. Only `qwen3.5:9b` has been tried.
+`--context` is required: it names the cluster to investigate, and the script stops with an error without it. Use the name
+of your own context (`kubectl config get-contexts` lists them), for example `--context minikube`. The namespace (`shop`)
+is set in [src/team.ts](src/team.ts). `LLM_MODEL` and `OLLAMA_HOST` change the model and where Ollama runs. Only `qwen3.5:9b`
+has been tried.
 
 ### Watching a run
 
@@ -73,7 +75,7 @@ ollama pull qwen3.5:9b         # several GB, and the model needs free memory to 
 ```
 
 Then create the cluster as above, with `minikube start -p war-room --driver=docker`. The context that `kubectl` and
-the script use is named after the profile, so keep the name `war-room`. The images in `cluster/` (busybox, python, nginx)
+the script use is named after the profile, so pass that name as `--context <name>`. The images in `cluster/` (busybox, python, nginx)
 exist for Apple silicon.
 
 If something fails to start:
