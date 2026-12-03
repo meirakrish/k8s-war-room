@@ -8,8 +8,8 @@ Read it at the start of a session.**
 ## How to work with me (this is a learning project)
 
 We co-write this project from the start: "you type, I navigate". Claude explains the idea and the next small step, I write
-the code, Claude reviews and debugs. Claude types only boilerplate I ask for. Earlier work is kept as the git tag
-`v0-reference` (`git show v0-reference:<path>`). The first version of the finished milestones is the tag `v0-main`.
+the code, Claude reviews and debugs. Claude types only boilerplate I ask for. The project was restarted from scratch
+once, and nothing from the first attempt is needed.
 
 - Don't implement my task for me. Give a spec, hints and test descriptions. When debugging, say what was wrong and why,
   and fix only that.

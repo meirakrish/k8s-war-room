@@ -100,8 +100,6 @@ denied)`), or there is nothing to test it on.
   for a long time, which is why the evaluation script exists on the list.
 - **Only `qwen3.5:9b` through Ollama has been tried.**
 - `.claude/` and `skills-lock.json` are not tracked on purpose.
-- The first project, before the restart, is kept as the tags `v0-reference` and `v0-main` (`git show v0-main:<path>`).
-  Check `git tag` on a new clone: `v0-reference` was created locally and may need `git push origin v0-reference`.
 
 ## Continuing in a new Claude session
 
