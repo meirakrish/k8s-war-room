@@ -1,4 +1,4 @@
-# Three deliberately broken workloads, one per planned runbook skill.
+# Four deliberately broken workloads: three for the runbook skills, one whose error needs a web search.
 # Each fails in a different, realistic way so the agents have to tell them apart.
 apiVersion: apps/v1
 kind: Deployment
@@ -60,3 +60,23 @@ spec:
       containers:
         - name: app
           image: nginx:1.27-alpne
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gateway # CrashLoopBackOff: nginx runs as a non-root user and cannot create its cache directory (needs a web search)
+  namespace: shop
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: gateway }
+  template:
+    metadata:
+      labels: { app: gateway }
+    spec:
+      securityContext:
+        runAsUser: 101
+        runAsNonRoot: true
+      containers:
+        - name: app
+          image: nginx:1.27-alpine
