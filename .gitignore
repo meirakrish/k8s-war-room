@@ -8,3 +8,4 @@ coverage/
 *.db-wal
 # Git worktrees of Claude Code background agents
 .claude/worktrees/
+.idea/

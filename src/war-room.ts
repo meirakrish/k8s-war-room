@@ -18,14 +18,18 @@ import { AIMessage } from "@langchain/core/messages";
 import { eventsSystemPrompt } from "./agents/events.ts";
 import type { WorkerAgent } from "./agents/workers.ts";
 import { startViewServer } from "./view/server.ts";
+import { parseCliArgs } from "./args.ts";
 
-const context = "war-room";
+// const context = "war-room";
 const namespace = "shop";
 const serverPort = 5555;
 
 // llm-kit turns thinking off by default. With it off, qwen3.5 sometimes returned an empty reply instead of a tool call.
+const { context, verbose } = parseCliArgs(process.argv);
+// console.log("context:",context,"verbose:",verbose);
+
 const llm = await createLlmClient(resolveLlmConfig(), { think: true });
-console.log("model", llm.model);
+// console.log("model", llm.model);
 
 const skills = loadSkills(join(import.meta.dirname, "..", "skills"));
 const skillsDesc = describeSkills(skills);
@@ -54,7 +58,7 @@ process.once("SIGINT", async () => {
 });
 
 // The model transcripts are long; they are for debugging: pnpm war-room --verbose
-const verbose = process.argv.includes("--verbose");
+// const verbose = process.argv.includes("--verbose");
 function printTranscript(result: LoopResult): void {
   if (!verbose) return;
   console.log("answer:", result.answer);

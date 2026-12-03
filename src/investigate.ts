@@ -7,8 +7,10 @@ import { loadSkillTool } from "./skills/tool.ts";
 import { loadSkills } from "./skills/loader.ts";
 import { describeSkills } from "./skills/describe.ts";
 import { join } from "node:path";
+import { parseCliArgs } from "./args.ts";
 
-const context = "war-room";
+const { context } = parseCliArgs(process.argv);
+
 const skillsDir = join(import.meta.dirname, "../skills");
 const llmConfig = resolveLlmConfig();
 const llm = await createLlmClient(llmConfig);
