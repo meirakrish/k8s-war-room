@@ -10,7 +10,7 @@ interface BraveSearchResult {
   snippet: string;
 }
 const MAX_SNIPPET_SIZE = 1000;
-const MAX_QUERY_LENGTH = 200;
+export const MAX_QUERY_LENGTH = 200;
 
 async function braveGet(query: string, apiKey: string, _fetch?: typeof fetch): Promise<any[]> {
   const url = new URL(BRAVE_URL);
