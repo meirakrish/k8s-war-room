@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createLookupTask } from "../src/agents/lookup.ts";
+import { createLookupTask, lookupTaskDescription } from "../src/agents/lookup.ts";
 import { WORKER_NAMES } from "../src/agents/workers.ts";
 import { createMemoryBoard } from "../src/board/memory.ts";
 import type { Board, Task } from "../src/board/types.ts";
@@ -125,5 +125,92 @@ describe("createLookupTask", () => {
 describe("WORKER_NAMES", () => {
   it("includes web, so a task can be for the web agent", () => {
     expect(WORKER_NAMES).toContain("web");
+  });
+});
+
+// A lookup is one per pod, and a pod is its namespace and its name together.
+describe("createLookupTask across namespaces", () => {
+  const podTaskIn = (namespace: string, pod: string) =>
+    `Namespace: ${namespace}, Pod: ${pod}, phase: Running, container: app, state: waiting, reason: CrashLoopBackOff, last reason: Error, last exit code: 1, restart count: 4`;
+
+  /** Finishes a crashed-pod task the way the Logs agent would, then asks for its lookup. */
+  async function lookupFor(board: Board, namespace: string, pod: string) {
+    const task = await finished(board, podTaskIn(namespace, pod), gatewayEvidence);
+    return createLookupTask(board, task);
+  }
+
+  it("names the namespace and the pod in the lookup task", async () => {
+    const board = createMemoryBoard();
+    await lookupFor(board, "billing", "ledger-5d4c8b7f9-abcde");
+
+    const [web] = await webTasks(board);
+    expect(web!.description).toContain("Namespace: billing, Pod: ledger-5d4c8b7f9-abcde");
+  });
+
+  it("makes one lookup for each namespace when the same pod name is in two of them", async () => {
+    const board = createMemoryBoard();
+
+    const blue = await lookupFor(board, "blue", "web-6d4cf56db6-xk2lq");
+    const green = await lookupFor(board, "green", "web-6d4cf56db6-xk2lq");
+
+    expect(blue).toBeTypeOf("string");
+    expect(green).toBeTypeOf("string");
+    const tasks = await webTasks(board);
+    expect(tasks).toHaveLength(2);
+    expect(tasks.map((t) => t.description.match(/Namespace: ([\w-]+),/)?.[1]).sort()).toEqual(["blue", "green"]);
+  });
+
+  it("makes only one lookup for the same pod in the same namespace", async () => {
+    const board = createMemoryBoard();
+
+    const first = await lookupFor(board, "billing", "ledger-5d4c8b7f9-abcde");
+    const second = await lookupFor(board, "billing", "ledger-5d4c8b7f9-abcde");
+
+    expect(first).toBeTypeOf("string");
+    expect(second).toBeUndefined();
+    expect(await webTasks(board)).toHaveLength(1);
+  });
+
+  it("does not take a pod whose name starts the same for the same pod", async () => {
+    const board = createMemoryBoard();
+
+    await lookupFor(board, "billing", "api-5d4c8b7f9-abcde");
+    const longer = await lookupFor(board, "billing", "api-5d4c8b7f9-abcdef");
+
+    expect(longer).toBeTypeOf("string");
+    expect(await webTasks(board)).toHaveLength(2);
+  });
+
+  it("does not take a namespace whose name starts the same for the same namespace", async () => {
+    const board = createMemoryBoard();
+
+    await lookupFor(board, "shop", "web-6d4cf56db6-xk2lq");
+    const other = await lookupFor(board, "shop-2", "web-6d4cf56db6-xk2lq");
+
+    expect(other).toBeTypeOf("string");
+    expect(await webTasks(board)).toHaveLength(2);
+  });
+
+  it("is not stopped by a web task for another pod that mentions this pod's name in its query", async () => {
+    const board = createMemoryBoard();
+    await board.addTask(
+      "lookup",
+      lookupTaskDescription("billing", "other-5d4c8b7f9-zzzzz", "error from ledger-5d4c8b7f9-abcde"),
+      "web",
+    );
+
+    expect(await lookupFor(board, "billing", "ledger-5d4c8b7f9-abcde")).toBeTypeOf("string");
+  });
+
+  it("makes no lookup for a task that does not say its namespace", async () => {
+    const board = createMemoryBoard();
+    const task = await finished(
+      board,
+      "Pod: ledger-5d4c8b7f9-abcde, phase: Running, last reason: Error",
+      gatewayEvidence,
+    );
+
+    expect(await createLookupTask(board, task)).toBeUndefined();
+    expect(await webTasks(board)).toHaveLength(0);
   });
 });

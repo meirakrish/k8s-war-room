@@ -1,0 +1,67 @@
+# A second namespace, so a scan has more than one to go through: one healthy workload and two broken ones.
+# Apply it on its own: it creates its own namespace. The shop manifests are not needed.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: billing
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: invoices # healthy: should be left alone
+  namespace: billing
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: invoices }
+  template:
+    metadata:
+      labels: { app: invoices }
+    spec:
+      containers:
+        - name: nginx
+          image: nginx:1.27-alpine
+          ports: [{ containerPort: 80 }]
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { memory: 64Mi }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ledger # CrashLoopBackOff: the process exits because it cannot reach its database
+  namespace: billing
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: ledger }
+  template:
+    metadata:
+      labels: { app: ledger }
+    spec:
+      containers:
+        - name: app
+          image: busybox:1.37
+          command:
+            [
+              "sh",
+              "-c",
+              'echo "starting ledger v1.8.0"; echo "ERROR: could not connect to ledger-db:5432: connection refused" >&2; exit 1',
+            ]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: notifier # ImagePullBackOff: a tag that does not exist (a typo in a rollout)
+  namespace: billing
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: notifier }
+  template:
+    metadata:
+      labels: { app: notifier }
+    spec:
+      containers:
+        - name: app
+          image: busybox:1.3.7
