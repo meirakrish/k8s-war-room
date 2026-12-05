@@ -9,7 +9,7 @@ import { describeSkills } from "./skills/describe.ts";
 import { join } from "node:path";
 import { parseCliArgs } from "./args.ts";
 
-const { context } = parseCliArgs(process.argv);
+const { context } = parseCliArgs(process.argv, process.env);
 
 const skillsDir = join(import.meta.dirname, "../skills");
 const llmConfig = resolveLlmConfig();

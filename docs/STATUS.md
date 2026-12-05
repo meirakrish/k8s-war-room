@@ -177,7 +177,7 @@ it, but nobody has seen the request.
 ## Things that are easy to trip over
 
 - **`pnpm team` is a pnpm command**, not our script, which is why the script is called `war-room`.
-- **The cluster context is required: `--context <name>` (parsed in `src/args.ts`). There is no namespace flag: every namespace that does not start with `kube-` is scanned (`src/k8s/namespaces.ts`, `src/agents/scan.ts`). The view port (5555) is a constant in `src/war-room.ts`.**
+- **The cluster context is `--context <name>`, or `KUBE_CONTEXT` in `.env` when the flag is left out (parsed in `src/args.ts`; the flag wins, and with neither the script stops). There is no namespace flag: every namespace that does not start with `kube-` is scanned (`src/k8s/namespaces.ts`, `src/agents/scan.ts`). The view port (5555) is a constant in `src/war-room.ts`.**
 - **Pod restart counts grow** while a cluster runs, so numbers in old output differ from yours.
 - **`pod_logs` sometimes returns "unable to retrieve container logs"** for the previous run. It is handled (fallback, then
   an error the model reports), and is how the cause ends up "not determined" for a pod whose logs are gone.
