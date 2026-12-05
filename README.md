@@ -43,8 +43,8 @@ BRAVE_API_KEY=your-key-here
 ```
 
 The script loads it, and stops with an error naming `BRAVE_API_KEY` if it is missing. `--context` is required: it names the cluster to investigate, and the script stops with an error without it. Use the name
-of your own context (`kubectl config get-contexts` lists them), for example `--context minikube`. The namespace (`shop`)
-is set in [src/war-room.ts](src/war-room.ts). `LLM_MODEL` and `OLLAMA_HOST` change the model and where Ollama runs. Only `qwen3.5:9b`
+of your own context (`kubectl config get-contexts` lists them), for example `--context minikube`. Every namespace
+except the system ones (those starting with `kube-`) is scanned. `LLM_MODEL` and `OLLAMA_HOST` change the model and where Ollama runs. Only `qwen3.5:9b`
 has been tried.
 
 ### Watching a run
