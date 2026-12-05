@@ -22,7 +22,7 @@ import { createWorkers } from "./agents/roster.ts";
 const serverPort = 5555;
 
 // llm-kit turns thinking off by default. With it off, qwen3.5 sometimes returned an empty reply instead of a tool call.
-const { context, verbose } = parseCliArgs(process.argv);
+const { context, verbose } = parseCliArgs(process.argv, process.env);
 
 const llm = await createLlmClient(resolveLlmConfig(), { think: true });
 console.log("Model:", llm.model);

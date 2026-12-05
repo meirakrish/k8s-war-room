@@ -41,12 +41,16 @@ The web agent needs the key in a file called `.env` in the project root (git ign
 
 ```
 BRAVE_API_KEY=your-key-here
+KUBE_CONTEXT=minikube
 ```
 
-The script loads it, and stops with an error naming `BRAVE_API_KEY` if it is missing.
+The script loads it, and stops with an error naming `BRAVE_API_KEY` if it is missing. `KUBE_CONTEXT` is optional: it is
+the default cluster context, so you need not type `--context` on every run.
 
-`--context` is required: it names the cluster to investigate, and the script stops with an error without it. Use the
-name of your own context (`kubectl config get-contexts` lists them), for example `--context minikube`.
+The cluster to investigate is named by `--context`, or by `KUBE_CONTEXT` in `.env` when the flag is left out. The flag
+wins when both are given. With neither, the script stops with an error that says how to give one. Use the name of your own
+context (`kubectl config get-contexts` lists them), for example `--context minikube`. `pnpm investigate` reads the same
+default.
 
 There is no namespace flag. The script lists the cluster's namespaces and scans every one except the system ones (those
 starting with `kube-`), one after another, onto one board. A namespace that cannot be listed, for lack of permission for
