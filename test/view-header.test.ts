@@ -129,3 +129,63 @@ describe("describeRun", () => {
     expect(input).toEqual(copy);
   });
 });
+
+// The cluster panel: the version and the nodes. They come from getClusterInfo, and either may be missing.
+describe("describeRun: the cluster", () => {
+  const cluster = {
+    version: "v1.37.0",
+    nodes: [{ name: "minikube", roles: ["control-plane"], ready: true }],
+    problems: [],
+  };
+
+  it("gives the version as the cluster writes it", () => {
+    expect(describeRun(run({ cluster })).cluster.version).toBe("v1.37.0");
+  });
+
+  it("says how many nodes are ready out of how many there are", () => {
+    expect(describeRun(run({ cluster })).cluster.nodes).toBe("1 / 1 ready");
+
+    const three = {
+      ...cluster,
+      nodes: [
+        { name: "a", roles: ["control-plane"], ready: true },
+        { name: "b", roles: [], ready: true },
+        { name: "c", roles: [], ready: false },
+      ],
+    };
+    expect(describeRun(run({ cluster: three })).cluster.nodes).toBe("2 / 3 ready");
+  });
+
+  it("says unknown when the nodes could not be listed", () => {
+    const info = { version: "v1.37.0", problems: ['Could not read the nodes of context "minikube": forbidden'] };
+    const { cluster: header } = describeRun(run({ cluster: info }));
+    expect(header.nodes).toBe("unknown");
+    expect(header.version).toBe("v1.37.0");
+  });
+
+  it("says unknown when the version could not be read", () => {
+    expect(describeRun(run({ cluster: { nodes: cluster.nodes, problems: ["x"] } })).cluster.version).toBe("unknown");
+  });
+
+  it("says a cluster with no nodes has 0 / 0 ready, which is not the same as not knowing", () => {
+    expect(describeRun(run({ cluster: { version: "v1.37.0", nodes: [], problems: [] } })).cluster.nodes).toBe(
+      "0 / 0 ready",
+    );
+  });
+
+  it("passes on what could not be read, so the page can say so", () => {
+    const problems = ['Could not read the nodes of context "minikube": forbidden'];
+    expect(describeRun(run({ cluster: { version: "v1.37.0", problems } })).cluster.problems).toEqual(problems);
+  });
+
+  it("says unknown, with nothing else, before the cluster has been asked", () => {
+    expect(describeRun(run()).cluster).toEqual({ version: "unknown", nodes: "unknown", problems: [] });
+  });
+
+  it("does not change what it is given", () => {
+    const input = run({ cluster });
+    const copy = structuredClone(input);
+    describeRun(input);
+    expect(input).toEqual(copy);
+  });
+});

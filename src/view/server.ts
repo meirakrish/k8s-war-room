@@ -1,5 +1,6 @@
 import type { Board } from "../board/types.ts";
 import { describeRun, type RunInfo } from "./header.ts";
+import { buildPodViews, summarizeScopes } from "./pods.ts";
 import http from "node:http";
 import { fileURLToPath } from "node:url";
 import fs from "node:fs/promises";
@@ -49,6 +50,20 @@ export const startViewServer = async (
         } catch (e) {
           res.writeHead(500, { "Content-Type": "text/html; charset=utf-8" });
           res.end("Error loading board data\n");
+        }
+      } else if (req.url === "/api/pods" && req.method === "GET") {
+        try {
+          const pods = buildPodViews(await board.listAllTasks(), await board.listAllPosts());
+          const scopes = summarizeScopes(
+            pods,
+            run.scans.map((scan) => scan.namespace),
+          );
+
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ pods, scopes }));
+        } catch (e) {
+          res.writeHead(500, { "Content-Type": "text/html; charset=utf-8" });
+          res.end("Error loading pod data\n");
         }
       } else if (req.url === "/api/run" && req.method === "GET") {
         res.writeHead(200, { "Content-Type": "application/json" });

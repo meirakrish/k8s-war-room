@@ -9,3 +9,4 @@ coverage/
 # Git worktrees of Claude Code background agents
 .claude/worktrees/
 .idea/
+.vscode/

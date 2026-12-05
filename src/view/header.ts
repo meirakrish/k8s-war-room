@@ -1,6 +1,7 @@
 // What the page's header says about the run. The server decides the words and the page only draws them as text, so
 // this is plain TypeScript that can be tested without a browser.
 import type { NamespaceScan } from "../agents/scan.ts";
+import type { ClusterInfo } from "../k8s/cluster.ts";
 
 export type RunStatus = "scanning" | "investigating" | "finished";
 
@@ -16,6 +17,8 @@ export interface RunInfo {
   agent?: string | undefined;
   /** One entry for each namespace Triage went through, in order. Empty until the scan is done. */
   scans: NamespaceScan[];
+  /** The cluster's version and nodes. Absent until the cluster has been asked. */
+  cluster?: ClusterInfo | undefined;
 }
 
 export interface RunHeader {
@@ -26,6 +29,14 @@ export interface RunHeader {
   /** What the team is doing right now. */
   state: string;
   namespaces: { namespace: string; text: string; failed: boolean }[];
+  /** The cluster panel. A part that is not known says `unknown`. */
+  cluster: {
+    version: string;
+    /** How many nodes are ready out of how many there are. */
+    nodes: string;
+    /** What could not be read, and why. */
+    problems: string[];
+  };
 }
 
 const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? "" : "s"}`;
@@ -47,6 +58,8 @@ export function describeRun(run: RunInfo): RunHeader {
     finished: "finished",
   }[run.status];
 
+  const nodes = run.cluster?.nodes;
+
   return {
     headline,
     checked: run.scans.length === 0 ? "no pods checked yet" : `${plural(pods, "pod")} checked, ${unhealthy} unhealthy`,
@@ -60,5 +73,10 @@ export function describeRun(run: RunInfo): RunHeader {
             failed: false,
           },
     ),
+    cluster: {
+      version: run.cluster?.version ?? "unknown",
+      nodes: nodes ? `${nodes.filter((node) => node.ready).length} / ${nodes.length} ready` : "unknown",
+      problems: run.cluster?.problems ?? [],
+    },
   };
 }
