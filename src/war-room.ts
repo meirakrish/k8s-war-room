@@ -8,6 +8,7 @@ import { runWithRetry } from "./agents/retry.ts";
 import { scanNamespaces } from "./agents/scan.ts";
 import { createMcpBoard } from "./mcp/board-client.ts";
 import { formatBoard } from "./board/view.ts";
+import { getClusterInfo } from "./k8s/cluster.ts";
 import { listNamespaces } from "./k8s/namespaces.ts";
 import { listPodsTool } from "./k8s/tools.ts";
 import { describeSkills } from "./skills/describe.ts";
@@ -75,6 +76,9 @@ async function stopBeforeAgents(message: string, exitCode: number): Promise<neve
   await board.close();
   process.exit(exitCode);
 }
+
+// The version and the nodes are for the header. Whatever cannot be read is explained there, and the run goes on.
+void getClusterInfo({ context }).then((cluster) => view.update({ cluster }));
 
 // Every namespace that is not a system one is scanned, one after another, onto the same board.
 const namespaces = await listNamespaces({ context }).catch((error: Error) => stopBeforeAgents(error.message, 1));

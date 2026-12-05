@@ -1,0 +1,394 @@
+import { describe, expect, it } from "vitest";
+import type { Post, Task } from "../src/board/types.ts";
+import { buildPodViews } from "../src/view/pods.ts";
+
+// The board holds tasks and posts as text. The page shows one card for each pod, so the view groups them, reads the
+// facts out of the text, and gives the page plain fields to draw. Here that is tested without a browser.
+
+const triageText = (namespace: string, pod: string, details: string) =>
+  `Namespace: ${namespace}, Pod: ${pod}, phase: Running, container: app, state: waiting, ${details}`;
+
+const crashed = (namespace: string, pod: string, restarts = 4) =>
+  triageText(
+    namespace,
+    pod,
+    `reason: CrashLoopBackOff, last reason: Error, last exit code: 1, restart count: ${restarts}`,
+  );
+
+let counter = 0;
+const task = (changes: Partial<Task> & Pick<Task, "description" | "forAgent">): Task => ({
+  id: `t${++counter}`,
+  status: "open",
+  author: changes.forAgent === "web" ? "lookup" : "triage",
+  ...changes,
+});
+
+const finding = (taskId: string, cause = "DATABASE_URL is not set", notVisible = "the pod's environment"): Post => ({
+  taskId,
+  author: "logs",
+  type: "finding",
+  text: `Cause: ${cause}\nNot visible: ${notVisible}`,
+  evidence: 'reason Error, exit code 1, last log line "FATAL: DATABASE_URL is not set"',
+});
+
+const hypothesis = (taskId: string, evidence = "https://example.com/a, https://example.com/b"): Post => ({
+  taskId,
+  author: "web",
+  type: "hypothesis",
+  text: "Explanation: the variable was not passed to the container\nNot verified: whether this pod is missing it",
+  evidence,
+});
+
+const lookupText = (namespace: string, pod: string) =>
+  `Namespace: ${namespace}, Pod: ${pod}\nSearch the web for an explanation of this error: FATAL: DATABASE_URL is not set`;
+
+describe("buildPodViews: grouping", () => {
+  it("gives nothing for an empty board", () => {
+    expect(buildPodViews([], [])).toEqual([]);
+  });
+
+  it("gives one view for each pod, with its namespace and name", () => {
+    const tasks = [
+      task({ description: crashed("shop", "checkout-d6466c98c-kcwnw"), forAgent: "logs" }),
+      task({ description: crashed("billing", "ledger-6cdbbf88d5-zp9fq"), forAgent: "logs" }),
+    ];
+
+    const views = buildPodViews(tasks, []);
+
+    expect(views.map((v) => [v.namespace, v.pod])).toEqual([
+      ["shop", "checkout-d6466c98c-kcwnw"],
+      ["billing", "ledger-6cdbbf88d5-zp9fq"],
+    ]);
+  });
+
+  it("puts a pod's lookup task in the same view as its first task, as a second task of that pod", () => {
+    const logs = task({ description: crashed("shop", "checkout-d6466c98c-kcwnw"), forAgent: "logs", status: "closed" });
+    const web = task({ description: lookupText("shop", "checkout-d6466c98c-kcwnw"), forAgent: "web", status: "open" });
+
+    const views = buildPodViews([logs, web], [finding(logs.id)]);
+
+    expect(views).toHaveLength(1);
+    expect(views[0]!.tasks.map((t) => t.agent)).toEqual(["logs", "web"]);
+  });
+
+  it("keeps two pods with the same name in different namespaces apart", () => {
+    const tasks = [
+      task({ description: crashed("blue", "web-6d4cf56db6-xk2lq"), forAgent: "logs" }),
+      task({ description: crashed("green", "web-6d4cf56db6-xk2lq"), forAgent: "logs" }),
+    ];
+
+    expect(buildPodViews(tasks, []).map((v) => v.namespace)).toEqual(["blue", "green"]);
+  });
+
+  it("does not join a pod whose name only starts like another's", () => {
+    const tasks = [
+      task({ description: crashed("shop", "api-5d4c8b7f9-abcde"), forAgent: "logs" }),
+      task({ description: crashed("shop", "api-5d4c8b7f9-abcdef"), forAgent: "logs" }),
+    ];
+
+    expect(buildPodViews(tasks, [])).toHaveLength(2);
+  });
+
+  it("lists the pods in the order they first appear on the board", () => {
+    const first = task({ description: crashed("shop", "zeta-5d4c8b7f9-aaaaa"), forAgent: "logs" });
+    const second = task({ description: crashed("billing", "alpha-5d4c8b7f9-bbbbb"), forAgent: "logs" });
+    const lookupForFirst = task({ description: lookupText("shop", "zeta-5d4c8b7f9-aaaaa"), forAgent: "web" });
+
+    const views = buildPodViews([first, second, lookupForFirst], []);
+
+    expect(views.map((v) => v.pod)).toEqual(["zeta-5d4c8b7f9-aaaaa", "alpha-5d4c8b7f9-bbbbb"]);
+  });
+
+  it("shows a task that names no pod as a view of its own, so nothing on the board is hidden", () => {
+    const odd = task({ description: "check something", forAgent: "logs" });
+
+    const [view] = buildPodViews([odd], []);
+
+    expect(view).toMatchObject({ namespace: "unknown", pod: `task ${odd.id}` });
+    expect(view!.tasks).toHaveLength(1);
+  });
+
+  it("ignores a post that belongs to no task", () => {
+    const orphan: Post = { author: "triage", type: "finding", text: "a note", evidence: "none" };
+    expect(buildPodViews([], [orphan])).toEqual([]);
+  });
+});
+
+describe("buildPodViews: the facts of a pod", () => {
+  it("reads the reason, the last reason, the exit code and the restarts from the task", () => {
+    const [view] = buildPodViews(
+      [task({ description: crashed("shop", "checkout-d6466c98c-kcwnw", 60), forAgent: "logs" })],
+      [],
+    );
+
+    expect(view).toMatchObject({ reason: "CrashLoopBackOff", lastReason: "Error", exitCode: 1, restarts: 60 });
+  });
+
+  it("reads an OOMKilled pod: its last reason and exit code 137", () => {
+    const description = triageText(
+      "shop",
+      "recommender-5c5b6ccfbc-9h2j9",
+      "reason: CrashLoopBackOff, last reason: OOMKilled, last exit code: 137, restart count: 10",
+    );
+
+    const [view] = buildPodViews([task({ description, forAgent: "logs" })], []);
+
+    expect(view).toMatchObject({ reason: "CrashLoopBackOff", lastReason: "OOMKilled", exitCode: 137, restarts: 10 });
+  });
+
+  it("leaves out what the task does not say, for a pod that never started", () => {
+    const description = triageText(
+      "shop",
+      "payments-5d966647dc-xvrzs",
+      'reason: ImagePullBackOff, restart count: 0, message: "not found"',
+    );
+
+    const [view] = buildPodViews([task({ description, forAgent: "events" })], []);
+
+    expect(view).toMatchObject({ reason: "ImagePullBackOff", restarts: 0 });
+    expect(view!.exitCode).toBeUndefined();
+    expect(view!.lastReason).toBeUndefined();
+  });
+
+  it("does not take the reason from the word 'reason' inside 'last reason'", () => {
+    const description = triageText(
+      "shop",
+      "x-5d4c8b7f9-aaaaa",
+      "last reason: Error, last exit code: 1, restart count: 2",
+    );
+
+    const [view] = buildPodViews([task({ description, forAgent: "logs" })], []);
+
+    expect(view!.reason).toBeUndefined();
+    expect(view!.lastReason).toBe("Error");
+  });
+
+  it("takes the facts from the first task of the pod, not from its lookup task", () => {
+    const logs = task({ description: crashed("shop", "checkout-d6466c98c-kcwnw", 7), forAgent: "logs" });
+    const web = task({ description: lookupText("shop", "checkout-d6466c98c-kcwnw"), forAgent: "web" });
+
+    const [view] = buildPodViews([web, logs], []);
+
+    expect(view).toMatchObject({ reason: "CrashLoopBackOff", restarts: 7 });
+  });
+});
+
+describe("buildPodViews: a pod's tasks", () => {
+  it("maps the board's states to waiting, working and done", () => {
+    const tasks = [
+      task({ description: crashed("shop", "a-5d4c8b7f9-aaaaa"), forAgent: "logs", status: "open" }),
+      task({
+        description: crashed("shop", "b-5d4c8b7f9-bbbbb"),
+        forAgent: "logs",
+        status: "inProgress",
+        claimedBy: "logs",
+      }),
+      task({
+        description: crashed("shop", "c-5d4c8b7f9-ccccc"),
+        forAgent: "logs",
+        status: "closed",
+        claimedBy: "logs",
+      }),
+    ];
+
+    const views = buildPodViews(tasks, [finding(tasks[2]!.id)]);
+
+    expect(views.map((v) => v.tasks[0]!.status)).toEqual(["waiting", "working", "done"]);
+  });
+
+  it("reads a finding's cause, what is not visible and its evidence", () => {
+    const logs = task({
+      description: crashed("shop", "checkout-d6466c98c-kcwnw"),
+      forAgent: "logs",
+      status: "closed",
+      claimedBy: "logs",
+    });
+
+    const [view] = buildPodViews([logs], [finding(logs.id, "DATABASE_URL is not set", "the pod's environment")]);
+
+    expect(view!.tasks[0]).toMatchObject({
+      kind: "finding",
+      agent: "logs",
+      cause: "DATABASE_URL is not set",
+      notVisible: "the pod's environment",
+      evidence: 'reason Error, exit code 1, last log line "FATAL: DATABASE_URL is not set"',
+    });
+  });
+
+  it("reads a cause that runs over several lines", () => {
+    const logs = task({
+      description: crashed("shop", "x-5d4c8b7f9-aaaaa"),
+      forAgent: "logs",
+      status: "closed",
+      claimedBy: "logs",
+    });
+
+    const [view] = buildPodViews([logs], [finding(logs.id, "first line\nsecond line", "the spec")]);
+
+    expect(view!.tasks[0]).toMatchObject({ cause: "first line\nsecond line", notVisible: "the spec" });
+  });
+
+  it("reads a hypothesis: its explanation, what is not verified, and its links one by one", () => {
+    const logs = task({
+      description: crashed("shop", "checkout-d6466c98c-kcwnw"),
+      forAgent: "logs",
+      status: "closed",
+      claimedBy: "logs",
+    });
+    const web = task({
+      description: lookupText("shop", "checkout-d6466c98c-kcwnw"),
+      forAgent: "web",
+      status: "closed",
+      claimedBy: "web",
+    });
+
+    const [view] = buildPodViews([logs, web], [finding(logs.id), hypothesis(web.id)]);
+
+    expect(view!.tasks[1]).toMatchObject({
+      kind: "hypothesis",
+      agent: "web",
+      explanation: "the variable was not passed to the container",
+      notVerified: "whether this pod is missing it",
+      links: ["https://example.com/a", "https://example.com/b"],
+    });
+  });
+
+  it("gives no links when the search found nothing", () => {
+    const web = task({
+      description: lookupText("shop", "x-5d4c8b7f9-aaaaa"),
+      forAgent: "web",
+      status: "closed",
+      claimedBy: "web",
+    });
+
+    const [view] = buildPodViews([web], [hypothesis(web.id, "no sources: the search returned no results")]);
+
+    expect(view!.tasks[0]).toMatchObject({ kind: "hypothesis", links: [] });
+  });
+
+  it("shows a task that is not done as pending, with nothing to read yet", () => {
+    const logs = task({
+      description: crashed("shop", "x-5d4c8b7f9-aaaaa"),
+      forAgent: "logs",
+      status: "inProgress",
+      claimedBy: "logs",
+    });
+
+    const [view] = buildPodViews([logs], []);
+
+    expect(view!.tasks[0]).toMatchObject({ kind: "pending", status: "working" });
+    expect(view!.tasks[0]!.cause).toBeUndefined();
+  });
+
+  it("takes each task's result from its own post, not another pod's", () => {
+    const a = task({
+      description: crashed("shop", "a-5d4c8b7f9-aaaaa"),
+      forAgent: "logs",
+      status: "closed",
+      claimedBy: "logs",
+    });
+    const b = task({
+      description: crashed("shop", "b-5d4c8b7f9-bbbbb"),
+      forAgent: "logs",
+      status: "closed",
+      claimedBy: "logs",
+    });
+
+    const views = buildPodViews([a, b], [finding(a.id, "cause of a"), finding(b.id, "cause of b")]);
+
+    expect(views.map((v) => v.tasks[0]!.cause)).toEqual(["cause of a", "cause of b"]);
+  });
+
+  it("gives each task its id, so the page can tell them apart", () => {
+    const logs = task({ description: crashed("shop", "x-5d4c8b7f9-aaaaa"), forAgent: "logs" });
+    expect(buildPodViews([logs], [])[0]!.tasks[0]!.id).toBe(logs.id);
+  });
+});
+
+describe("buildPodViews: the pod's state and steps", () => {
+  const closed = (description: string, forAgent: Task["forAgent"]) =>
+    task({ description, forAgent, status: "closed", claimedBy: forAgent });
+
+  it("is done when all of its tasks are", () => {
+    const logs = closed(crashed("shop", "x-5d4c8b7f9-aaaaa"), "logs");
+    const web = closed(lookupText("shop", "x-5d4c8b7f9-aaaaa"), "web");
+
+    expect(buildPodViews([logs, web], [finding(logs.id), hypothesis(web.id)])[0]!.state).toBe("done");
+  });
+
+  it("is working when any task is being worked on, even if another is waiting", () => {
+    const logs = task({
+      description: crashed("shop", "x-5d4c8b7f9-aaaaa"),
+      forAgent: "logs",
+      status: "closed",
+      claimedBy: "logs",
+    });
+    const web = task({
+      description: lookupText("shop", "x-5d4c8b7f9-aaaaa"),
+      forAgent: "web",
+      status: "inProgress",
+      claimedBy: "web",
+    });
+    const waiting = task({ description: lookupText("shop", "x-5d4c8b7f9-aaaaa"), forAgent: "web", status: "open" });
+
+    expect(buildPodViews([logs, web, waiting], [finding(logs.id)])[0]!.state).toBe("working");
+  });
+
+  it("is waiting when a task is waiting and none is being worked on", () => {
+    const logs = task({ description: crashed("shop", "x-5d4c8b7f9-aaaaa"), forAgent: "logs", status: "open" });
+    expect(buildPodViews([logs], [])[0]!.state).toBe("waiting");
+  });
+
+  it("starts its steps with Triage, which is always done, then one step for each task", () => {
+    const logs = closed(crashed("shop", "x-5d4c8b7f9-aaaaa"), "logs");
+    const web = task({ description: lookupText("shop", "x-5d4c8b7f9-aaaaa"), forAgent: "web", status: "open" });
+
+    const [view] = buildPodViews([logs, web], [finding(logs.id)]);
+
+    expect(view!.steps).toEqual([
+      { label: "Triage", status: "done" },
+      { label: "logs", status: "done" },
+      { label: "web", status: "waiting" },
+    ]);
+  });
+
+  it("names the events agent's step for a pod that never started", () => {
+    const events = task({
+      description: triageText("shop", "p-5d4c8b7f9-aaaaa", "reason: ImagePullBackOff"),
+      forAgent: "events",
+    });
+    expect(buildPodViews([events], [])[0]!.steps.map((s) => s.label)).toEqual(["Triage", "events"]);
+  });
+});
+
+describe("buildPodViews", () => {
+  it("does not change what it is given", () => {
+    const logs = task({
+      description: crashed("shop", "x-5d4c8b7f9-aaaaa"),
+      forAgent: "logs",
+      status: "closed",
+      claimedBy: "logs",
+    });
+    const tasks = [logs];
+    const posts = [finding(logs.id)];
+    const copy = structuredClone({ tasks, posts });
+
+    buildPodViews(tasks, posts);
+
+    expect({ tasks, posts }).toEqual(copy);
+  });
+
+  it("returns plain text and numbers only, which the page draws as text", () => {
+    const logs = task({
+      description: crashed("shop", "x-5d4c8b7f9-aaaaa"),
+      forAgent: "logs",
+      status: "closed",
+      claimedBy: "logs",
+    });
+    const post = { ...finding(logs.id), text: "Cause: <img src=x onerror=alert(1)>\nNot visible: <b>x</b>" };
+
+    const [view] = buildPodViews([logs], [post]);
+
+    expect(view!.tasks[0]!.cause).toBe("<img src=x onerror=alert(1)>");
+  });
+});

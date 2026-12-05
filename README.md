@@ -55,17 +55,28 @@ example, is reported and skipped. `LLM_MODEL` and `OLLAMA_HOST` change the model
 
 ### Watching a run
 
-`pnpm war-room` prints the address of a live view, <http://127.0.0.1:5555>. At the top it says which cluster and model
-the run is using, how many pods Triage checked and how many were unhealthy, what the team is doing right now (scanning,
-which agent is working, finished), and a line for each namespace, with the reason when one could not be scanned.
+`pnpm war-room` prints the address of a live view, <http://127.0.0.1:5555>.
 
-Below that is a card for each task, headed `namespace / pod`, with who has it and, once done, the cause, the evidence
-and what the tools cannot show. A web **hypothesis** is drawn apart from a finding, with a dashed bar and the label
-"unverified: from a web search", so it is never taken for one. The page refreshes every second, so you can watch the
-tasks being worked on. The script keeps serving it after the agents finish, until you press Ctrl+C.
+- **Cluster panel (top left).** The kubectl context, the model, the Kubernetes version and how many nodes are ready. The
+  version and nodes are read from the cluster with two read-only calls, and if one cannot be read, for lack of permission
+  for example, the panel says so and shows the rest.
+- **Namespaces.** "All namespaces" first, then each namespace that was scanned, with a badge: `N open`, `all done`, or
+  `no issues` for one with no unhealthy pods. Choosing one shows only its pods, and the choice is kept in the address, so
+  a reload shows the same one.
+- **The summary.** For the chosen scope: unhealthy pods, tasks done, web lookups and restarts, and what the team is doing
+  right now (scanning, which agent is working, finished). Filters (all, waiting, working, done) and a search box narrow
+  the pods.
+- **One card for each pod.** It shows the pod's reason, its pipeline (Triage, then logs or events, then web), a strip
+  with restarts, exit code, last reason and tasks done, and a panel for each task: the cause, what the tools cannot show
+  and the evidence, which is collapsed. A web **hypothesis** is drawn apart from a finding, with a dashed amber border and
+  the label "unverified", so it is never taken for one. Its sources are the links of the search results.
+
+The page refreshes every second, so you can watch the tasks being worked on. The script keeps serving it after the agents
+finish, until you press Ctrl+C.
 
 The view only reads the board and the run. It accepts connections from your own machine only, and shows everything as
-plain text, because findings quote log lines and a log can contain anything.
+plain text, because findings quote log lines and a log can contain anything. A source link opens in a new tab and only
+`http` and `https` links are kept.
 
 Part of a real run, as printed in the terminal:
 

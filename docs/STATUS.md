@@ -24,11 +24,11 @@ Triage (code) ──tasks──▶ board (board-mcp) ◀──findings── Log
 | Skills: loader, `load_skill`, runbooks `oomkilled`, `image-pull-error`, `crashloop-app-error` | Board in SQLite (postponed, see decisions)             |
 | Board: tasks and posts, in memory, served by `board-mcp` over stdio                           | Evaluation and chaos runs (Phase D, deliberately last) |
 | Agents: Triage (code), Logs, Events, with `submit_finding` and one retry                      | Tuning the web agent's prompt (see the web agent)      |
-| Live view of the board in the browser, with a header for the run (see below)                  |                                                        |
+| Live view: cluster panel, namespace picker, one card for each pod (see below)                 |                                                        |
 | Scan of every non-system namespace onto one board (`listNamespaces`, `scanNamespaces`)        |                                                        |
 | Web agent: lookup tasks made by code, a fixed-query Brave search, `submit_hypothesis`         |                                                        |
 
-427 tests, none of which needs a cluster, a model or a network. CI runs typecheck, format check and tests on Node 22 and 24.
+518 tests, none of which needs a cluster, a model or a network. CI runs typecheck, format check and tests on Node 22 and 24.
 
 ## Order of work
 
@@ -64,6 +64,29 @@ Built and run once against minikube with `shop` and `billing` (`cluster/billing.
   in a browser and the project has no browser tests, so keeping the words in TypeScript is what makes them testable.
   The page's own tests are string checks, and its looks were checked by opening it, in light and dark.
 - **A hypothesis is drawn apart from a finding:** a dashed bar and the label "unverified: from a web search".
+
+### The page, second version
+
+The first page had a card for each task, so a pod with a finding and a lookup showed up twice, and nothing said which
+cluster, version or namespace it was looking at. It was designed first as a clickable mockup, then built:
+
+- **A sidebar with the cluster and the namespaces,** and one card for each pod in the main area. Choosing "All
+  namespaces" or one namespace changes the summary tiles, the filter counts and the cards. The choice lives in the
+  address (`#shop`).
+- **The server groups the board and writes the words, as for the header.** `buildPodViews` (`src/view/pods.ts`) groups
+  tasks by namespace and pod, reads the facts (reason, last reason, exit code, restarts) from the task Triage wrote and
+  the cause or the hypothesis from each task's post, and says what state the pod is in. `summarizeScopes` works out the
+  numbers and the badge for "All namespaces" and for each namespace. The page reads them from `GET /api/pods`, and
+  `/api/run` carries the cluster words. `/api/board` is unchanged.
+- **The cluster is read with two calls that need no new permission in the code:** `kubectl get --raw /version` and
+  `kubectl get nodes -o json` (`src/k8s/cluster.ts`), both with the allowed `get` verb. Each is read on its own and
+  `getClusterInfo` never throws: a user may be allowed to read the version and not to list nodes, so what could not be
+  read is left out and explained in the panel.
+- **Dropped:** a line for each node (`minikube · control-plane`). With one node it told the reader nothing, and "1 / 1
+  ready" says what matters. The roles are still read.
+- **Tested without a browser:** the grouping, the scopes, the cluster parsing, the header words and the endpoints have
+  tests. The page's own tests are string checks. Its looks were checked in the browser pane, against sample data and
+  against a real run of the team on minikube, in light and dark.
 
 **Real run:** three namespaces (`billing`, `default`, `shop`), 9 pods checked, 6 unhealthy, 6 tasks closed, and 3 lookups
 closed with a hypothesis (`billing/ledger`, `shop/checkout`, `shop/gateway`). The header followed the run: logs, then
@@ -141,9 +164,9 @@ it, but nobody has seen the request.
 | `src/web/`               | `braveSearch`, the `web_search` tool, and `lookupQuery` (when to search, and for what)                                                               |
 | `src/board/`             | the `Board` interface, the memory board, the tools given to models, the terminal view                                                                |
 | `src/mcp/`               | `board-server.ts` (tools), `board-main.ts` (the process), `board-client.ts` (a `Board` over MCP)                                                     |
-| `src/k8s/`               | `kubectl` wrapper, the three cluster tools and `namespaces.ts` (which namespaces to scan)                                                            |
+| `src/k8s/`               | `kubectl` wrapper, the three cluster tools, `namespaces.ts` (which to scan) and `cluster.ts` (version and nodes)                                     |
 | `src/skills/`, `skills/` | the loader and `load_skill`; one folder per runbook                                                                                                  |
-| `src/view/`              | the live view: `server.ts`, `header.ts` (the header's words) and `index.html`                                                                        |
+| `src/view/`              | the live view: `server.ts`, `header.ts` (the cluster and run words), `pods.ts` (a card for each pod, and the namespaces) and `index.html`            |
 | `cluster/`               | the manifests: `healthy.yaml` and `broken.yaml` (shop), `billing.yaml` (a second namespace)                                                          |
 
 ## Things that are easy to trip over

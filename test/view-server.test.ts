@@ -191,3 +191,149 @@ describe("startViewServer: GET /api/run", () => {
     expect(Object.keys((await (await fetch(at("/api/board"))).json()) as object).sort()).toEqual(["posts", "tasks"]);
   });
 });
+
+// The page reads the pods, grouped and worked out, from /api/pods. /api/board stays as it was.
+describe("startViewServer: GET /api/pods", () => {
+  const triageText = (namespace: string, pod: string) =>
+    `Namespace: ${namespace}, Pod: ${pod}, phase: Running, container: app, state: waiting, reason: CrashLoopBackOff, last reason: Error, last exit code: 1, restart count: 4`;
+
+  async function withPods() {
+    const server = await start();
+    const checkout = await server.board.addTask("triage", triageText("shop", "checkout-d6466c98c-kcwnw"), "logs");
+    await server.board.claimTask("logs", checkout);
+    await server.board.addPost(
+      "logs",
+      "finding",
+      "Cause: no database URL\nNot visible: the environment",
+      "FATAL: DATABASE_URL is not set",
+      checkout,
+    );
+    await server.board.completeTask("logs", checkout);
+    await server.board.addTask("triage", triageText("billing", "ledger-6cdbbf88d5-zp9fq"), "logs");
+    return server;
+  }
+  const podsOf = async (server: Awaited<ReturnType<typeof start>>) =>
+    (await (await fetch(server.at("/api/pods"))).json()) as {
+      pods: { namespace: string; pod: string; state: string; tasks: { kind: string; cause?: string }[] }[];
+      scopes: { key: string; pods: number; badge: string }[];
+    };
+
+  it("answers with one view for each pod, grouped and read from the board", async () => {
+    const server = await withPods();
+
+    const response = await fetch(server.at("/api/pods"));
+    const body = await podsOf(server);
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("application/json");
+    expect(body.pods.map((p) => [p.namespace, p.pod, p.state])).toEqual([
+      ["shop", "checkout-d6466c98c-kcwnw", "done"],
+      ["billing", "ledger-6cdbbf88d5-zp9fq", "waiting"],
+    ]);
+    expect(body.pods[0]!.tasks[0]).toMatchObject({ kind: "finding", cause: "no database URL" });
+  });
+
+  it("answers with the scopes: all namespaces first, then the namespaces the scan went through, even an empty one", async () => {
+    const server = await withPods();
+    server.update({
+      scans: [
+        { namespace: "billing", pods: 3, unhealthy: 2 },
+        { namespace: "default", pods: 0, unhealthy: 0 },
+        { namespace: "shop", pods: 6, unhealthy: 4 },
+      ],
+    });
+
+    const { scopes } = await podsOf(server);
+
+    expect(scopes.map((s) => s.key)).toEqual(["all", "billing", "default", "shop"]);
+    expect(scopes.find((s) => s.key === "default")).toMatchObject({ pods: 0, badge: "no issues" });
+    expect(scopes.find((s) => s.key === "all")).toMatchObject({ pods: 2 });
+  });
+
+  it("has only the namespaces the pods name before the scan has told it any", async () => {
+    const server = await withPods();
+    expect((await podsOf(server)).scopes.map((s) => s.key)).toEqual(["all", "shop", "billing"]);
+  });
+
+  it("reads the board again on every request, so changes show up", async () => {
+    const server = await start();
+    expect((await podsOf(server)).pods).toEqual([]);
+
+    await server.board.addTask("triage", triageText("shop", "checkout-d6466c98c-kcwnw"), "logs");
+
+    expect((await podsOf(server)).pods).toHaveLength(1);
+  });
+
+  it("answers 405 to anything but GET: the view only reads", async () => {
+    const { at } = await start();
+    expect((await fetch(at("/api/pods"), { method: "POST" })).status).toBe(405);
+  });
+
+  it("answers 500 when the board cannot be read, and keeps running", async () => {
+    const broken: Board = {
+      ...createMemoryBoard(),
+      listAllPosts: async () => {
+        throw new Error("board-mcp is gone");
+      },
+    };
+    const { at } = await start(broken);
+
+    expect((await fetch(at("/api/pods"))).status).toBe(500);
+    expect((await fetch(at("/"))).status).toBe(200);
+  });
+
+  it("does not change what /api/board answers", async () => {
+    const server = await withPods();
+    const body = (await (await fetch(server.at("/api/board"))).json()) as { tasks: unknown[]; posts: unknown[] };
+    expect(Object.keys(body).sort()).toEqual(["posts", "tasks"]);
+    expect(body.tasks).toHaveLength(2);
+  });
+});
+
+describe("startViewServer: the cluster in /api/run", () => {
+  const runOf = async (server: Awaited<ReturnType<typeof start>>) =>
+    (await (await fetch(server.at("/api/run"))).json()) as {
+      run: { cluster?: unknown };
+      header: { cluster: { version: string; nodes: string; problems: string[] } };
+    };
+
+  it("says unknown for the version and the nodes until the cluster has been asked", async () => {
+    const { header } = await runOf(await start());
+    expect(header.cluster).toEqual({ version: "unknown", nodes: "unknown", problems: [] });
+  });
+
+  it("shows the version and the nodes it is given with update()", async () => {
+    const server = await start();
+
+    server.update({
+      cluster: {
+        version: "v1.37.0",
+        nodes: [{ name: "minikube", roles: ["control-plane"], ready: true }],
+        problems: [],
+      },
+    });
+
+    const { header } = await runOf(server);
+    expect(header.cluster).toEqual({
+      version: "v1.37.0",
+      nodes: "1 / 1 ready",
+      problems: [],
+    });
+  });
+
+  it("shows what could not be read, and keeps the rest of the run", async () => {
+    const server = await start(createMemoryBoard(), { context: "staging", model: "qwen3.5:9b" });
+
+    server.update({
+      cluster: { version: "v1.30.2", problems: ['Could not read the nodes of context "staging": forbidden'] },
+    });
+
+    const { run, header } = (await (await fetch(server.at("/api/run"))).json()) as {
+      run: { context: string; status: string };
+      header: { cluster: { version: string; nodes: string; problems: string[] } };
+    };
+    expect(header.cluster).toMatchObject({ version: "v1.30.2", nodes: "unknown" });
+    expect(header.cluster.problems[0]).toMatch(/forbidden/);
+    expect(run).toMatchObject({ context: "staging", status: "scanning" });
+  });
+});
