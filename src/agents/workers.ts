@@ -1,7 +1,7 @@
 // The agents that take tasks from the board. Triage is not one of them: it is code, and it only creates tasks.
 import type { StructuredToolInterface } from "@langchain/core/tools";
 
-export const WORKER_NAMES = ["logs", "events"] as const;
+export const WORKER_NAMES = ["logs", "events", "web"] as const;
 
 export type WorkerName = (typeof WORKER_NAMES)[number];
 

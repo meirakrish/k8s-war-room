@@ -20,7 +20,6 @@ import type { WorkerAgent } from "./agents/workers.ts";
 import { startViewServer } from "./view/server.ts";
 import { parseCliArgs } from "./args.ts";
 
-// const context = "war-room";
 const namespace = "shop";
 const serverPort = 5555;
 
