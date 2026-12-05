@@ -1,0 +1,299 @@
+{
+  "type": "search",
+  "query": {
+    "original": "nginx mkdir() \"/var/cache/nginx/client_temp\" failed (13: Permission denied)",
+    "show_strict_warning": false,
+    "cleaned": "nginx mkdir() /var/cache/nginx/client_temp failed (13: Permission denied)",
+    "is_navigational": false,
+    "is_news_breaking": false,
+    "spellcheck_off": false,
+    "country": "us",
+    "bad_results": false,
+    "should_fallback": false,
+    "postal_code": "",
+    "city": "",
+    "header_country": "",
+    "more_results_available": true,
+    "state": "",
+    "search_operators": {
+      "applied": true,
+      "cleaned_query": "nginx mkdir() /var/cache/nginx/client_temp failed (13: Permission denied)"
+    },
+    "related_queries": []
+  },
+  "infobox": {
+    "type": "graph",
+    "results": [
+      {
+        "title": "Openshift Nginx permission problem [nginx: [emerg] mkdir() &quot;/var/cache/nginx/client_temp&quot; failed (13: Permission denied)] [closed]",
+        "url": "https://stackoverflow.com/questions/54360223/openshift-nginx-permission-problem-nginx-emerg-mkdir-var-cache-nginx-cli",
+        "is_source_local": false,
+        "is_source_both": false,
+        "description": "",
+        "family_friendly": true,
+        "type": "infobox",
+        "position": 4,
+        "attributes": [],
+        "providers": [
+          {
+            "type": "external",
+            "name": "Stack Overflow",
+            "url": "https://stackoverflow.com/questions/54360223/openshift-nginx-permission-problem-nginx-emerg-mkdir-var-cache-nginx-cli",
+            "img": "https://imgs.search.brave.com/4WRMec_wn8Q9LO6DI43kkBvIL6wD5TYCXztC9C9kEI0/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvNWU3Zjg0ZjA1/YjQ3ZTlkNjQ1ODA1/MjAwODhiNjhjYWU0/OTc4MjM4ZDJlMTBi/ODExYmNiNTkzMjdh/YjM3MGExMS9zdGFj/a292ZXJmbG93LmNv/bS8"
+          }
+        ],
+        "subtype": "code",
+        "data": {
+          "question": "Openshift Nginx permission problem [nginx: [emerg] mkdir() &quot;/var/cache/nginx/client_temp&quot; failed (13: Permission denied)] [closed]",
+          "answer": {
+            "text": "<p>I was using openshift, with limited permissions, so I fixed this problem by using the following nginx image (rather than <code>nginx:latest</code>) </p>\n\n<pre><code>FROM nginxinc/nginx-unprivileged \n</code></pre>",
+            "author": "quasipolynomial",
+            "upvoteCount": 25
+          }
+        },
+        "meta_url": {
+          "scheme": "https",
+          "netloc": "stackoverflow.com",
+          "hostname": "stackoverflow.com",
+          "favicon": "https://imgs.search.brave.com/4WRMec_wn8Q9LO6DI43kkBvIL6wD5TYCXztC9C9kEI0/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvNWU3Zjg0ZjA1/YjQ3ZTlkNjQ1ODA1/MjAwODhiNjhjYWU0/OTc4MjM4ZDJlMTBi/ODExYmNiNTkzMjdh/YjM3MGExMS9zdGFj/a292ZXJmbG93LmNv/bS8",
+          "path": "› questions  › 54360223  › openshift-nginx-permission-problem-nginx-emerg-mkdir-var-cache-nginx-cli"
+        }
+      }
+    ]
+  },
+  "mixed": {
+    "type": "mixed",
+    "main": [
+      { "type": "infobox", "index": 0, "all": false },
+      { "type": "web", "index": 0, "all": false },
+      { "type": "web", "index": 1, "all": false },
+      { "type": "web", "index": 2, "all": false },
+      { "type": "web", "index": 3, "all": false },
+      { "type": "web", "index": 4, "all": false },
+      { "type": "web", "index": 5, "all": false },
+      { "type": "web", "index": 6, "all": false },
+      { "type": "web", "index": 7, "all": false },
+      { "type": "web", "index": 8, "all": false },
+      { "type": "web", "index": 9, "all": false },
+      { "type": "web", "index": 10, "all": false },
+      { "type": "web", "index": 11, "all": false },
+      { "type": "web", "index": 12, "all": false },
+      { "type": "web", "index": 13, "all": false },
+      { "type": "web", "index": 14, "all": false },
+      { "type": "web", "index": 15, "all": false },
+      { "type": "web", "index": 16, "all": false },
+      { "type": "web", "index": 17, "all": false },
+      { "type": "web", "index": 18, "all": false },
+      { "type": "web", "index": 19, "all": false }
+    ],
+    "top": [],
+    "side": []
+  },
+  "web": {
+    "type": "search",
+    "results": [
+      {
+        "title": "Nginx error : [emerg] mkdir() “/var/cache/nginx/client_temp” failed (13: Permission denied) – Chris Gunnels Programming",
+        "url": "https://chrisgunnelsprogramming.code.blog/2020/02/16/nginx-error-emerg-mkdir-var-cache-nginx-client_temp-failed-13-permission-denied/",
+        "is_source_local": false,
+        "is_source_both": false,
+        "description": "The solution at its face is simple, <strong>just change the files permissions via chown -R $UID:$GID /var/cache/nginx/client_temp</strong>",
+        "page_age": "2020-02-10T17:24:31",
+        "profile": {
+          "name": "Code",
+          "url": "https://chrisgunnelsprogramming.code.blog/2020/02/16/nginx-error-emerg-mkdir-var-cache-nginx-client_temp-failed-13-permission-denied/",
+          "long_name": "chrisgunnelsprogramming.code.blog",
+          "img": "https://imgs.search.brave.com/lHwgKSn447fDkiA4GoBXRF5oAeb31ll3yP9Q5y6aZb0/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvZTE4NWIxNjhm/NjU1MGZmOTNiMTQy/NzI5ODg2MmViM2Ji/OTI4N2NmMWJkZjBm/ZjJmM2RjMjM3ZGU2/MTI0NzVlNC9jaHJp/c2d1bm5lbHNwcm9n/cmFtbWluZy5jb2Rl/LmJsb2cv"
+        },
+        "language": "en",
+        "family_friendly": true,
+        "type": "search_result",
+        "subtype": "generic",
+        "is_live": false,
+        "meta_url": {
+          "scheme": "https",
+          "netloc": "chrisgunnelsprogramming.code.blog",
+          "hostname": "chrisgunnelsprogramming.code.blog",
+          "favicon": "https://imgs.search.brave.com/lHwgKSn447fDkiA4GoBXRF5oAeb31ll3yP9Q5y6aZb0/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvZTE4NWIxNjhm/NjU1MGZmOTNiMTQy/NzI5ODg2MmViM2Ji/OTI4N2NmMWJkZjBm/ZjJmM2RjMjM3ZGU2/MTI0NzVlNC9jaHJp/c2d1bm5lbHNwcm9n/cmFtbWluZy5jb2Rl/LmJsb2cv",
+          "path": "› 2020  › 02  › 16  › nginx-error-emerg-mkdir-var-cache-nginx-client_temp-failed-13-permission-denied"
+        },
+        "thumbnail": {
+          "src": "https://imgs.search.brave.com/0tZ7mUKa9Bdq2lIV9lnBugVBGnhy-Tc4W0yMrAJGXxA/rs:fit:200:200:1:0/g:ce/aHR0cHM6Ly9jaHJp/c2d1bm5lbHNwcm9n/cmFtbWluZy5jb2Rl/LmJsb2cvd3AtY29u/dGVudC91cGxvYWRz/LzIwMjAvMDIvY3Jv/cHBlZC03NDY4MDY2/MV8xMDIxODMxMTYx/NTI3NjM5MF8yMzIy/MzQ5NTM0ODk5ODYz/NTUyX28uanBn",
+          "original": "https://chrisgunnelsprogramming.code.blog/wp-content/uploads/2020/02/cropped-74680661_10218311615276390_2322349534899863552_o.jpg",
+          "logo": false
+        },
+        "age": "February 10, 2020",
+        "extra_snippets": [
+          "I was watching this Larcon EU 2019 video and found that you shouldn’t be running your docker containers as the root user. You don’t want many processes to run as root because that&#8217…",
+          "I simply added the user definition, user: \"${UID}:${GID}\", to my docker-compose.yml file and tried to run the service and it blew up with this error: Nginx error : [emerg] mkdir() “/var/cache/nginx/client_temp” failed (13: Permission denied)",
+          "This solution won’t work if your nginx container isn’t running, which is what will happen if you bring down the container and then try to start it with the new user definition. I had to modify my Dockerfile and rebuild the image with the RUN instructions. First I added the following instruction to the Dockerfile giving the user file permissions."
+        ],
+        "search_operators_fallback": false
+      },
+      {
+        "title": "kubernetes - Issue: nginx: [emerg] mkdir() \"/var/cache/nginx/client_temp\" failed (13: Permission denied) - Stack Overflow",
+        "url": "https://stackoverflow.com/questions/70446840/issue-nginx-emerg-mkdir-var-cache-nginx-client-temp-failed-13-permiss",
+        "is_source_local": false,
+        "is_source_both": false,
+        "description": "If you <strong>change file permissions to permit write access to GROUP=0</strong> you&#x27;ll resolve nearly all of them.",
+        "page_age": "2021-12-22T00:00:00",
+        "profile": {
+          "name": "Stack Overflow",
+          "url": "https://stackoverflow.com/questions/70446840/issue-nginx-emerg-mkdir-var-cache-nginx-client-temp-failed-13-permiss",
+          "long_name": "stackoverflow.com",
+          "img": "https://imgs.search.brave.com/4WRMec_wn8Q9LO6DI43kkBvIL6wD5TYCXztC9C9kEI0/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvNWU3Zjg0ZjA1/YjQ3ZTlkNjQ1ODA1/MjAwODhiNjhjYWU0/OTc4MjM4ZDJlMTBi/ODExYmNiNTkzMjdh/YjM3MGExMS9zdGFj/a292ZXJmbG93LmNv/bS8"
+        },
+        "language": "en",
+        "family_friendly": true,
+        "type": "search_result",
+        "subtype": "generic",
+        "is_live": false,
+        "meta_url": {
+          "scheme": "https",
+          "netloc": "stackoverflow.com",
+          "hostname": "stackoverflow.com",
+          "favicon": "https://imgs.search.brave.com/4WRMec_wn8Q9LO6DI43kkBvIL6wD5TYCXztC9C9kEI0/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvNWU3Zjg0ZjA1/YjQ3ZTlkNjQ1ODA1/MjAwODhiNjhjYWU0/OTc4MjM4ZDJlMTBi/ODExYmNiNTkzMjdh/YjM3MGExMS9zdGFj/a292ZXJmbG93LmNv/bS8",
+          "path": "› questions  › 70446840  › issue-nginx-emerg-mkdir-var-cache-nginx-client-temp-failed-13-permiss"
+        },
+        "thumbnail": {
+          "src": "https://imgs.search.brave.com/7xYts7jy_f89pn-IFVr8VxO1jMDhot5Ln0Buo0It8EM/rs:fit:200:200:1:0/g:ce/aHR0cHM6Ly9zdGFj/a292ZXJmbG93LmNv/bS9Db250ZW50L1Np/dGVzL3N0YWNrb3Zl/cmZsb3cvSW1nL2Fw/cGxlLXRvdWNoLWlj/b25AMi5wbmc_dj03/M2Q3OWE4OWJkZWQ",
+          "original": "https://stackoverflow.com/Content/Sites/stackoverflow/Img/apple-touch-icon@2.png?v=73d79a89bded",
+          "logo": true
+        },
+        "age": "December 22, 2021",
+        "extra_snippets": [
+          "30 Openshift Nginx permission problem [nginx: [emerg] mkdir() \"/var/cache/nginx/client_temp\" failed (13: Permission denied)]",
+          "1 Nginx error: (13: Permission denied) while reading upstream on /var/cache/nginx/proxy_temp/",
+          "This sort of problem is almost always due to OpenShift running containers as non-root by default. If you change file permissions to permit write access to GROUP=0 you'll resolve nearly all of them."
+        ],
+        "search_operators_fallback": false
+      },
+      {
+        "title": "How to Fix OpenShift Nginx Permission Denied Error: mkdir() \"/var/cache/nginx/client_temp\" Failed (13: Permission denied) — codestudy.net",
+        "url": "https://www.codestudy.net/blog/openshift-nginx-permission-problem-nginx-emerg-mkdir-var-cache-nginx-client-temp-failed-13-permission-denied/",
+        "is_source_local": false,
+        "is_source_both": false,
+        "description": "Why this works: The init container (running as root by default) <strong>creates client_temp and sets permissions to 777 (read/write/execute for all users)</strong>.",
+        "profile": {
+          "name": "codestudy",
+          "url": "https://www.codestudy.net/blog/openshift-nginx-permission-problem-nginx-emerg-mkdir-var-cache-nginx-client-temp-failed-13-permission-denied/",
+          "long_name": "codestudy.net",
+          "img": "https://imgs.search.brave.com/PpM90Kj04Yw0yxdG4XGPOBgCQBAx2DLPRn_FUImf5TM/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvZDA1NTE1YmQ0/NzFiMDdkOTEyMTE5/ZGY0YjMwNTdjYTY0/OGVkZGUxZmY2Y2Ez/MTJkZWU0YmYwYmE5/M2ZlZDdiNi93d3cu/Y29kZXN0dWR5Lm5l/dC8"
+        },
+        "language": "en",
+        "family_friendly": true,
+        "type": "search_result",
+        "subtype": "generic",
+        "is_live": false,
+        "meta_url": {
+          "scheme": "https",
+          "netloc": "codestudy.net",
+          "hostname": "www.codestudy.net",
+          "favicon": "https://imgs.search.brave.com/PpM90Kj04Yw0yxdG4XGPOBgCQBAx2DLPRn_FUImf5TM/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvZDA1NTE1YmQ0/NzFiMDdkOTEyMTE5/ZGY0YjMwNTdjYTY0/OGVkZGUxZmY2Y2Ez/MTJkZWU0YmYwYmE5/M2ZlZDdiNi93d3cu/Y29kZXN0dWR5Lm5l/dC8",
+          "path": "› blog  › openshift-nginx-permission-problem-nginx-emerg-mkdir-var-cache-nginx-client-temp-failed-13-permission-denied"
+        },
+        "thumbnail": {
+          "src": "https://imgs.search.brave.com/eTqT4puSiWOzy3TmHw3xFYCtTR2M65N1UEJuDcje5Fk/rs:fit:200:200:1:0/g:ce/aHR0cHM6Ly93d3cu/Y29kZXN0dWR5Lm5l/dC9ibG9nL29wZW5z/aGlmdC1uZ2lueC1w/ZXJtaXNzaW9uLXBy/b2JsZW0tbmdpbngt/ZW1lcmctbWtkaXIt/dmFyLWNhY2hlLW5n/aW54LWNsaWVudC10/ZW1wLWZhaWxlZC0x/My1wZXJtaXNzaW9u/LWRlbmllZC8",
+          "original": "https://www.codestudy.net/blog/openshift-nginx-permission-problem-nginx-emerg-mkdir-var-cache-nginx-client-temp-failed-13-permission-denied/",
+          "logo": false
+        },
+        "extra_snippets": [
+          "If you’ve deployed an Nginx server on OpenShift, you may have encountered the frustrating error: `mkdir() \"/var/cache/nginx/client_temp\" failed (13: Permission denied)`. This error occurs when Nginx tries to create a temporary directory for client request bodies but lacks the necessary permissions.",
+          "If you’ve deployed an Nginx server on OpenShift, you may have encountered the frustrating error: mkdir() \"/var/cache/nginx/client_temp\" failed (13: Permission denied). This error occurs when Nginx tries to create a temporary directory for client request bodies but lacks the necessary permissions.",
+          "The error mkdir() \"/var/cache/nginx/client_temp\" failed (13: Permission denied) indicates that Nginx cannot create the client_temp directory under /var/cache/nginx. By default, Nginx uses this directory to store temporary files for client request bodies (e.g., uploads).",
+          "In this blog, we’ll demystify why this error happens in OpenShift and walk through actionable solutions to resolve it. Whether you’re using a pre-built Nginx image or a custom setup, we’ll cover methods to ensure Nginx can access the /var/cache/nginx/client_temp directory (or an alternative) without permission issues."
+        ],
+        "search_operators_fallback": false
+      },
+      {
+        "title": "mkdir() \"/var/cache/nginx/client_temp\" failed (13: Permission denied) · Issue #524 · nginx/docker-nginx · GitHub",
+        "url": "https://github.com/nginx/docker-nginx/issues/524",
+        "is_source_local": false,
+        "is_source_both": false,
+        "description": "…actions Thank you @thresheek <strong>I&#x27;ve fixed the problem by running the container with nginx user</strong>.",
+        "page_age": "2021-03-19T09:14:55",
+        "profile": {
+          "name": "GitHub",
+          "url": "https://github.com/nginx/docker-nginx/issues/524",
+          "long_name": "github.com",
+          "img": "https://imgs.search.brave.com/xxsA4YxzaR0cl-DBsH9-lpv2gsif3KMYgM87p26bs_o/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvYWQyNWM1NjA5/ZjZmZjNlYzI2MDNk/N2VkNmJhYjE2MzZl/MDY5ZTMxMDUzZmY1/NmU3NWIzNWVmMjk0/NTBjMjJjZi9naXRo/dWIuY29tLw"
+        },
+        "language": "en",
+        "family_friendly": true,
+        "type": "search_result",
+        "subtype": "article",
+        "is_live": false,
+        "meta_url": {
+          "scheme": "https",
+          "netloc": "github.com",
+          "hostname": "github.com",
+          "favicon": "https://imgs.search.brave.com/xxsA4YxzaR0cl-DBsH9-lpv2gsif3KMYgM87p26bs_o/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvYWQyNWM1NjA5/ZjZmZjNlYzI2MDNk/N2VkNmJhYjE2MzZl/MDY5ZTMxMDUzZmY1/NmU3NWIzNWVmMjk0/NTBjMjJjZi9naXRo/dWIuY29tLw",
+          "path": "› nginx  › docker-nginx  › issues  › 524"
+        },
+        "thumbnail": {
+          "src": "https://imgs.search.brave.com/MiG7B_4OkNxyFDm-ST60oBVv-1pTfWwGRmy_v4Hir6E/rs:fit:200:200:1:0/g:ce/aHR0cHM6Ly9vcGVu/Z3JhcGguZ2l0aHVi/YXNzZXRzLmNvbS80/ZDM2MzUwNWM4MjJm/NmZhYjg4NWYyYzgx/MjI1ZGE0N2RmOTA2/MTJjODM0MTAyYTA3/YmViZmNkMjhkZDU5/ZmE3L25naW54L2Rv/Y2tlci1uZ2lueC9p/c3N1ZXMvNTI0",
+          "original": "https://opengraph.githubassets.com/4d363505c822f6fab885f2c81225da47df90612c834102a07bebfcd28dd59fa7/nginx/docker-nginx/issues/524",
+          "logo": false
+        },
+        "age": "March 19, 2021",
+        "article": {
+          "author": [{ "type": "person", "name": "lbopp42", "url": "https://github.com/lbopp42" }],
+          "date": "Mar 19, 2021"
+        },
+        "extra_snippets": [
+          "Hello, I'm using the image nginx:alpine and sometime for the first docker-compose up -d I got this error spammed in logs and container restarting: mkdir() \"/var/cache/nginx/client_temp&quo...",
+          "P.S. There is also permission problem with nginx.pid, but I change path to /tmp/nginx.pid",
+          "Thank you @thresheek I've fixed the problem by running the container with nginx user.",
+          "This also allow you to increase security by using specific permissions on that nginx user."
+        ],
+        "search_operators_fallback": false
+      },
+      {
+        "title": "docker - Openshift Nginx permission problem [nginx: [emerg] mkdir() \"/var/cache/nginx/client_temp\" failed (13: Permission denied)] - Stack Overflow",
+        "url": "https://stackoverflow.com/questions/54360223/openshift-nginx-permission-problem-nginx-emerg-mkdir-var-cache-nginx-cli",
+        "is_source_local": false,
+        "is_source_both": false,
+        "description": "…file before the USER nginx directive: <strong>RUN mkdir -p /var/cache/nginx \\ &amp;&amp; chown -R nginx:nginx /var/cache/nginx \\ &amp;&amp; chmod 755 /var/cache/nginx</strong>",
+        "profile": {
+          "name": "Stack Overflow",
+          "url": "https://stackoverflow.com/questions/54360223/openshift-nginx-permission-problem-nginx-emerg-mkdir-var-cache-nginx-cli",
+          "long_name": "stackoverflow.com",
+          "img": "https://imgs.search.brave.com/4WRMec_wn8Q9LO6DI43kkBvIL6wD5TYCXztC9C9kEI0/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvNWU3Zjg0ZjA1/YjQ3ZTlkNjQ1ODA1/MjAwODhiNjhjYWU0/OTc4MjM4ZDJlMTBi/ODExYmNiNTkzMjdh/YjM3MGExMS9zdGFj/a292ZXJmbG93LmNv/bS8"
+        },
+        "language": "en",
+        "family_friendly": true,
+        "type": "search_result",
+        "subtype": "qa",
+        "is_live": false,
+        "meta_url": {
+          "scheme": "https",
+          "netloc": "stackoverflow.com",
+          "hostname": "stackoverflow.com",
+          "favicon": "https://imgs.search.brave.com/4WRMec_wn8Q9LO6DI43kkBvIL6wD5TYCXztC9C9kEI0/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvNWU3Zjg0ZjA1/YjQ3ZTlkNjQ1ODA1/MjAwODhiNjhjYWU0/OTc4MjM4ZDJlMTBi/ODExYmNiNTkzMjdh/YjM3MGExMS9zdGFj/a292ZXJmbG93LmNv/bS8",
+          "path": "› questions  › 54360223  › openshift-nginx-permission-problem-nginx-emerg-mkdir-var-cache-nginx-cli"
+        },
+        "thumbnail": {
+          "src": "https://imgs.search.brave.com/8rYjSv2_oY3M4_lTWZkus1tHOIG9JiPNKVK68dZmOHo/rs:fit:200:200:1:0/g:ce/aHR0cHM6Ly9zdGFj/a292ZXJmbG93LmNv/bS9Db250ZW50L1Np/dGVzL3N0YWNrb3Zl/cmZsb3cvSW1nL2Fw/cGxlLXRvdWNoLWlj/b25AMi5wbmc_dj0w/ZjBjYWI2ODE1Nzk",
+          "original": "https://stackoverflow.com/Content/Sites/stackoverflow/Img/apple-touch-icon@2.png?v=0f0cab681579",
+          "logo": true
+        },
+        "qa": {
+          "question": "Openshift Nginx permission problem [nginx: [emerg] mkdir() &quot;/var/cache/nginx/client_temp&quot; failed (13: Permission denied)] [closed]",
+          "answer": {
+            "text": "<p>I was using openshift, with limited permissions, so I fixed this problem by using the following nginx image (rather than <code>nginx:latest</code>) </p>\n\n<pre><code>FROM nginxinc/nginx-unprivileged \n</code></pre>",
+            "author": "quasipolynomial",
+            "upvoteCount": 25
+          }
+        },
+        "extra_snippets": [
+          "My build runs just fine but I am not able to deploy with permission being denied with the following error · 2019/01/25 06:30:54 [emerg] 1#1: mkdir() \"/var/cache/nginx/client_temp\" failed (13: Permission denied)",
+          "were you able to solve the issue, all errors removed after following torstenwalter.de link but still nginx: [emerg] mkdir() \"/var/cache/nginx/client_temp\" failed (13: Permission denied) remains.",
+          "FROM nginx:alpine as build RUN chgrp -R 1001240000 /var/cache/nginx /var/run /var/log/nginx && \\ chmod -R 770 /var/cache/nginx /var/run /var/log/nginx && \\ chown -R 1001240000 /run COPY --chown=1001240000:1001240000 docker/dev/nginx.conf /etc/nginx/nginx.conf COPY --chown=1001240000:1001240000 docker/dev/nginx_default.conf /etc/nginx/conf.d/default.conf HEALTHCHECK --interval=5s --timeout=3s CMD curl --fail http://localhost:4200/ || exit EXPOSE 4200 CMD [\"nginx\", \"-g\", \"daemon off;\"]",
+          "Assuming your docker file specifies USER nginx, you can grant thenginx user ownership of the cache directory ( /var/cache/nginx in this case) by adding this command to the docker file before the USER nginx directive: RUN mkdir -p /var/cache/nginx \\ && chown -R nginx:nginx /var/cache/nginx \\ && chmod 755 /var/cache/nginx"
+        ],
+        "search_operators_fallback": false
+      }
+    ],
+    "family_friendly": true
+  }
+}
