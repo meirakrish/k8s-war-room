@@ -5,9 +5,10 @@ import { createLlmClient, resolveLlmConfig } from "@meirakrish/llm-kit";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { runAgentLoop, type LoopOptions, type LoopResult } from "./agents/loop.ts";
 import { runWithRetry } from "./agents/retry.ts";
-import { triage } from "./agents/triage.ts";
+import { scanNamespaces } from "./agents/scan.ts";
 import { createMcpBoard } from "./mcp/board-client.ts";
 import { formatBoard } from "./board/view.ts";
+import { listNamespaces } from "./k8s/namespaces.ts";
 import { listPodsTool } from "./k8s/tools.ts";
 import { describeSkills } from "./skills/describe.ts";
 import { loadSkills } from "./skills/loader.ts";
@@ -17,7 +18,6 @@ import { parseCliArgs } from "./args.ts";
 import { createLookupTask } from "./agents/lookup.ts";
 import { createWorkers } from "./agents/roster.ts";
 
-const namespace = "shop";
 const serverPort = 5555;
 
 // llm-kit turns thinking off by default. With it off, qwen3.5 sometimes returned an empty reply instead of a tool call.
@@ -36,12 +36,14 @@ const board = await createMcpBoard(
   }),
 );
 
-const view = await startViewServer(board, serverPort).catch(async (error: NodeJS.ErrnoException) => {
-  await board.close();
-  if (error.code !== "EADDRINUSE") throw error;
-  console.error(`Port ${serverPort} is already in use. Is another war-room run still open? Stop it with Ctrl+C.`);
-  process.exit(1);
-});
+const view = await startViewServer(board, serverPort, { context, model: llm.model }).catch(
+  async (error: NodeJS.ErrnoException) => {
+    await board.close();
+    if (error.code !== "EADDRINUSE") throw error;
+    console.error(`Port ${serverPort} is already in use. Is another war-room run still open? Stop it with Ctrl+C.`);
+    process.exit(1);
+  },
+);
 console.log("Board view:", view.url);
 
 // Registered before the agents start, so Ctrl+C cleans up at any moment.
@@ -66,10 +68,36 @@ function printTranscript(result: LoopResult): void {
   }
 }
 
-// Triage reads the pods through the same tool a model would use, so the namespace is checked the same way.
-console.log("triage is looking at the namespace...");
-const pods = JSON.parse(String(await listPodsTool({ context }).invoke({ namespace })));
-await triage(board, namespace, pods);
+/** Ends the run before any agent starts: closes the view and the board process, so nothing is left running. */
+async function stopBeforeAgents(message: string, exitCode: number): Promise<never> {
+  (exitCode === 0 ? console.log : console.error)(message);
+  await view.close();
+  await board.close();
+  process.exit(exitCode);
+}
+
+// Every namespace that is not a system one is scanned, one after another, onto the same board.
+const namespaces = await listNamespaces({ context }).catch((error: Error) => stopBeforeAgents(error.message, 1));
+if (namespaces.length === 0) {
+  await stopBeforeAgents(`No namespaces to scan in context "${context}" (system namespaces are skipped).`, 0);
+}
+
+// Triage reads the pods through the same tool a model would use, so each namespace is checked the same way.
+console.log(`triage is scanning ${namespaces.length} namespace(s) in context "${context}": ${namespaces.join(", ")}`);
+const scans = await scanNamespaces({
+  board,
+  namespaces,
+  listPods: async (namespace) => JSON.parse(String(await listPodsTool({ context }).invoke({ namespace }))),
+});
+for (const { namespace, pods, unhealthy, error } of scans) {
+  console.log(
+    error ? `  ${namespace}: could not be scanned: ${error}` : `  ${namespace}: ${pods} pods, ${unhealthy} unhealthy`,
+  );
+}
+view.update({ scans, status: "investigating" });
+if (scans.every((scan) => scan.error)) {
+  await stopBeforeAgents("Triage could not scan any namespace, so there is nothing to investigate.", 1);
+}
 
 // What differs between the model agents (see roster.ts). Everything else (claim, run, retry, check) is the same for all.
 // Throws when BRAVE_API_KEY is missing, before any agent starts.
@@ -81,6 +109,7 @@ for (const { name: agent, systemPrompt, tools: buildTools } of agents) {
     if (!claimRes) {
       continue;
     }
+    view.update({ agent });
 
     const system = systemPrompt(skillsDesc);
     const tools = buildTools({ board, task });
@@ -117,6 +146,7 @@ for (const { name: agent, systemPrompt, tools: buildTools } of agents) {
   }
 }
 
+view.update({ status: "finished", agent: undefined });
 console.log(`\n${formatBoard(await board.listAllTasks(), await board.listAllPosts())}`);
 // The view server keeps the script running, so the page stays readable after the agents are done.
 console.log(`\nDone. The board view is still at ${view.url} . Press Ctrl+C to stop.`);

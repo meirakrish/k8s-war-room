@@ -3,29 +3,34 @@ import { createLookupTask, lookupTaskDescription, queryFromLookupTask } from "..
 import { createMemoryBoard } from "../src/board/memory.ts";
 import { lookupQuery } from "../src/web/lookup.ts";
 
+const namespace = "shop";
 const pod = "gateway-7fcb7889-cw562";
 const query = 'nginx: [emerg] mkdir() "/var/cache/nginx/client_temp" failed (13: Permission denied)';
 
 describe("lookupTaskDescription", () => {
-  it("names the pod and holds the query", () => {
-    const description = lookupTaskDescription(pod, query);
-    expect(description).toContain(`Pod: ${pod}`);
+  it("names the namespace and the pod, in the same form Triage uses, and holds the query", () => {
+    const description = lookupTaskDescription(namespace, pod, query);
+    expect(description).toContain(`Namespace: ${namespace}, Pod: ${pod}`);
     expect(description).toContain(query);
   });
 });
 
 describe("queryFromLookupTask", () => {
   it("gives back the query that lookupTaskDescription was given", () => {
-    expect(queryFromLookupTask(lookupTaskDescription(pod, query))).toBe(query);
+    expect(queryFromLookupTask(lookupTaskDescription(namespace, pod, query))).toBe(query);
   });
 
   it("gives back a query that has colons, quotes and brackets in it, unchanged", () => {
     const odd = `error: [warn] "a: b" (13: denied) this error: again`;
-    expect(queryFromLookupTask(lookupTaskDescription(pod, odd))).toBe(odd);
+    expect(queryFromLookupTask(lookupTaskDescription(namespace, pod, odd))).toBe(odd);
+  });
+
+  it("does not take the namespace as part of the query", () => {
+    expect(queryFromLookupTask(lookupTaskDescription("billing-eu", pod, query))).not.toContain("billing-eu");
   });
 
   it("does not take the pod name as part of the query", () => {
-    expect(queryFromLookupTask(lookupTaskDescription(pod, query))).not.toContain(pod);
+    expect(queryFromLookupTask(lookupTaskDescription(namespace, pod, query))).not.toContain(pod);
   });
 
   it("returns undefined for a task that is not a lookup, such as one written by Triage", () => {
@@ -38,7 +43,7 @@ describe("queryFromLookupTask", () => {
   });
 
   it("returns undefined when the query part is empty", () => {
-    expect(queryFromLookupTask(lookupTaskDescription(pod, ""))).toBeUndefined();
+    expect(queryFromLookupTask(lookupTaskDescription(namespace, pod, ""))).toBeUndefined();
   });
 });
 

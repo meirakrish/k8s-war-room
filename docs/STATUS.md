@@ -8,7 +8,7 @@ How we work is in [CLAUDE.md](../CLAUDE.md). How to run it is in the [README](..
 
 ## Where it stands
 
-`pnpm war-room` investigates the broken pods in the `shop` namespace with a team that talks only through a board:
+`pnpm war-room` investigates the broken pods in every namespace that is not a system one, with a team that talks only through a board:
 
 ```
 Triage (code) ──tasks──▶ board (board-mcp) ◀──findings── Logs, Events (models)
@@ -24,19 +24,53 @@ Triage (code) ──tasks──▶ board (board-mcp) ◀──findings── Log
 | Skills: loader, `load_skill`, runbooks `oomkilled`, `image-pull-error`, `crashloop-app-error` | Board in SQLite (postponed, see decisions)             |
 | Board: tasks and posts, in memory, served by `board-mcp` over stdio                           | Evaluation and chaos runs (Phase D, deliberately last) |
 | Agents: Triage (code), Logs, Events, with `submit_finding` and one retry                      | Tuning the web agent's prompt (see the web agent)      |
-| Live view of the board in the browser                                                         |                                                        |
+| Live view of the board in the browser, with a header for the run (see below)                  |                                                        |
+| Scan of every non-system namespace onto one board (`listNamespaces`, `scanNamespaces`)        |                                                        |
 | Web agent: lookup tasks made by code, a fixed-query Brave search, `submit_hypothesis`         |                                                        |
 
-355 tests, none of which needs a cluster, a model or a network. CI runs typecheck, format check and tests on Node 22 and 24.
+427 tests, none of which needs a cluster, a model or a network. CI runs typecheck, format check and tests on Node 22 and 24.
 
 ## Order of work
 
-1. **Phase C**: Remediator and Reviewer, with an approval button on the live view. The first question is what a fix may
+1. **Search text privacy**: strip names that are internal to the cluster (hosts, ports, service names) from the text sent
+   to Brave. See the web agent section: `ledger-db:5432` went out in the last real run.
+2. **Phase C**: Remediator and Reviewer, with an approval button on the live view. The first question is what a fix may
    change in the cluster, since it is the first thing that would write to it.
-2. **SQLite** for the board, when something has to survive a restart (the approval gate, or viewing past incidents).
-3. **Phase D, last**: an evaluation script that runs the team several times and counts, per pod, whether the task closed
+3. **SQLite** for the board, when something has to survive a restart (the approval gate, or viewing past incidents).
+4. **Phase D, last**: an evaluation script that runs the team several times and counts, per pod, whether the task closed
    with the right cause; then chaos runs with new kinds of breakage. All prompts and runbooks were tuned on the same three
    pods, so this is where we find out how general they are.
+
+## Scanning the cluster and the live view
+
+Built and run once against minikube with `shop` and `billing` (`cluster/billing.yaml`: a healthy `invoices`, a crashing
+`ledger` and `notifier`, which cannot pull its image). What was decided:
+
+- **One board for the whole scan.** The cards are independent, and one page shows the whole cluster. Task text already
+  starts `Namespace: X, Pod: Y`, so a task knows where it belongs.
+- **System namespaces are skipped, and there is no namespace flag.** Anything starting with `kube-` is left out, a prefix
+  Kubernetes reserves. `default` is scanned. Every other namespace is scanned, so the only choice a user makes is the
+  context. Scanning `kube-system` would add many unhealthy pods that no runbook covers, each costing a model run.
+- **Triage runs once per namespace, one after another,** then the agent loop works through whatever is on the board, as
+  before (`src/agents/scan.ts`). A namespace that cannot be listed is reported in its entry and skipped; the script stops
+  only when none could be scanned, or when the namespaces cannot be listed at all, and then it closes the view and the
+  board process first.
+- **A pod is its namespace and its name together.** `createLookupTask` used to match existing lookups with
+  `description.includes(pod)`, which would have merged two namespaces' pods of the same name and also a pod whose name
+  only starts like another's. It now reads the namespace and pod from each task's header and compares both exactly.
+- **The server writes the header's words, and the page only draws them.** `describeRun` (`src/view/header.ts`) turns the
+  run (context, model, status, the agent working, the scans) into the headline, the pod counts, the state and a line for
+  each namespace. The server returns it at `/api/run` and the script updates it as it goes (`view.update`). The page runs
+  in a browser and the project has no browser tests, so keeping the words in TypeScript is what makes them testable.
+  The page's own tests are string checks, and its looks were checked by opening it, in light and dark.
+- **A hypothesis is drawn apart from a finding:** a dashed bar and the label "unverified: from a web search".
+
+**Real run:** three namespaces (`billing`, `default`, `shop`), 9 pods checked, 6 unhealthy, 6 tasks closed, and 3 lookups
+closed with a hypothesis (`billing/ledger`, `shop/checkout`, `shop/gateway`). The header followed the run: logs, then
+events, then web, then finished. It took about four minutes. One gap showed: the `ledger` log line is `could not connect
+to ledger-db:5432`, and the search for it included `ledger-db:5432`. `lookupQuery` removes only the pod name, the
+timestamp and the process ids. The original web agent design said code would strip internal hostnames, and that was never
+built, so it is first in the order of work.
 
 ## The web agent: how it works
 
@@ -93,28 +127,29 @@ it, but nobody has seen the request.
 | SQLite postponed                                                                         | nothing needs the board to outlive a run yet. `Board` is the interface to implement; keep Postgres possible later.                                                                                        |
 | The view server is a function taking a `Board` (`startViewServer`)                       | it can move into a standalone program later without a rewrite                                                                                                                                             |
 | The web agent runs after Logs and Events, and its tasks are made by code, not by a model | the loop gives each agent its open tasks in order, so the lookup tasks the first two create are waiting when it starts. Code decides because a model would say it understood every error.                 |
+| One board for every namespace, system namespaces (`kube-*`) skipped, no namespace flag   | one page shows the whole cluster, and every choice the user could make about which namespaces is a way to run the wrong scan. `kube-` is a prefix Kubernetes reserves.                                    |
 | Kubernetes access goes through one function (`kubectl.ts`)                               | allowlist `get`, `logs`, `describe`, `events`; no shell; the context is always given                                                                                                                      |
 
 ## Where things are
 
-| Path                     | What                                                                                                          |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------- |
-| `src/war-room.ts`        | the `pnpm war-room` script: starts the board and the view, runs Triage, then each model agent                 |
-| `src/args.ts`            | parses `--context` (required) and `--verbose` for both scripts                                                |
-| `src/investigate.ts`     | the older single-agent version, kept for comparison (`pnpm investigate`)                                      |
-| `src/agents/`            | the loop, Triage (code), the Logs, Events and Web prompts, `roster.ts` (the workers), lookup tasks, the retry |
-| `src/web/`               | `braveSearch`, the `web_search` tool, and `lookupQuery` (when to search, and for what)                        |
-| `src/board/`             | the `Board` interface, the memory board, the tools given to models, the terminal view                         |
-| `src/mcp/`               | `board-server.ts` (tools), `board-main.ts` (the process), `board-client.ts` (a `Board` over MCP)              |
-| `src/k8s/`               | `kubectl` wrapper and the three cluster tools                                                                 |
-| `src/skills/`, `skills/` | the loader and `load_skill`; one folder per runbook                                                           |
-| `src/view/`              | the live view: `server.ts` and `index.html`                                                                   |
-| `cluster/`               | the manifests for the healthy and broken pods                                                                 |
+| Path                     | What                                                                                                                                                 |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/war-room.ts`        | the `pnpm war-room` script: starts the board and the view, runs Triage, then each model agent                                                        |
+| `src/args.ts`            | parses `--context` (required) and `--verbose` for both scripts                                                                                       |
+| `src/investigate.ts`     | the older single-agent version, kept for comparison (`pnpm investigate`)                                                                             |
+| `src/agents/`            | the loop, Triage (code), `scan.ts` (Triage for each namespace), the Logs, Events and Web prompts, `roster.ts` (the workers), lookup tasks, the retry |
+| `src/web/`               | `braveSearch`, the `web_search` tool, and `lookupQuery` (when to search, and for what)                                                               |
+| `src/board/`             | the `Board` interface, the memory board, the tools given to models, the terminal view                                                                |
+| `src/mcp/`               | `board-server.ts` (tools), `board-main.ts` (the process), `board-client.ts` (a `Board` over MCP)                                                     |
+| `src/k8s/`               | `kubectl` wrapper, the three cluster tools and `namespaces.ts` (which namespaces to scan)                                                            |
+| `src/skills/`, `skills/` | the loader and `load_skill`; one folder per runbook                                                                                                  |
+| `src/view/`              | the live view: `server.ts`, `header.ts` (the header's words) and `index.html`                                                                        |
+| `cluster/`               | the manifests: `healthy.yaml` and `broken.yaml` (shop), `billing.yaml` (a second namespace)                                                          |
 
 ## Things that are easy to trip over
 
 - **`pnpm team` is a pnpm command**, not our script, which is why the script is called `war-room`.
-- **The cluster context is required: `--context <name>` (parsed in `src/args.ts`). The namespace (`shop`) and the view port (5555) are constants in `src/war-room.ts`.**
+- **The cluster context is required: `--context <name>` (parsed in `src/args.ts`). There is no namespace flag: every namespace that does not start with `kube-` is scanned (`src/k8s/namespaces.ts`, `src/agents/scan.ts`). The view port (5555) is a constant in `src/war-room.ts`.**
 - **Pod restart counts grow** while a cluster runs, so numbers in old output differ from yours.
 - **`pod_logs` sometimes returns "unable to retrieve container logs"** for the previous run. It is handled (fallback, then
   an error the model reports), and is how the cause ends up "not determined" for a pod whose logs are gone.

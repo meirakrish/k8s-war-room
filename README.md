@@ -10,8 +10,8 @@ For example, `checkout` shows `Error` and its logs say `DATABASE_URL is not set`
 k8s-war-room does that investigation with a team of agents. It hands the engineer the likely cause and the evidence for
 it. The goal is to also propose a fix, with nothing changing in the cluster until the engineer approves it.
 
-**Where it stands:** the investigation works, with agents that communicate through a board served over MCP. When the
-logs show an error that needs explaining, a web agent searches for it and posts what the results suggest. Proposing
+**Where it stands:** the investigation works, with agents that communicate through a board served over MCP. It scans
+every namespace of the cluster that is not a system one. When the logs show an error that needs explaining, a web agent searches for it and posts what the results suggest. Proposing
 and applying fixes is not built yet. There is no agent framework: the agent loop is written by hand
 ([src/agents/loop.ts](src/agents/loop.ts)).
 
@@ -30,6 +30,7 @@ ollama pull qwen3.5:9b
 minikube start -p war-room
 kubectl --context war-room apply -f cluster/healthy.yaml
 kubectl --context war-room apply -f cluster/broken.yaml
+kubectl --context war-room apply -f cluster/billing.yaml   # optional: a second namespace to scan
 
 pnpm war-room --context war-room            # the team: live view in the browser, board printed at the end; Ctrl+C to stop
 pnpm war-room --context war-room --verbose  # the same, with the model's messages
@@ -42,18 +43,28 @@ The web agent needs the key in a file called `.env` in the project root (git ign
 BRAVE_API_KEY=your-key-here
 ```
 
-The script loads it, and stops with an error naming `BRAVE_API_KEY` if it is missing. `--context` is required: it names the cluster to investigate, and the script stops with an error without it. Use the name
-of your own context (`kubectl config get-contexts` lists them), for example `--context minikube`. The namespace (`shop`)
-is set in [src/war-room.ts](src/war-room.ts). `LLM_MODEL` and `OLLAMA_HOST` change the model and where Ollama runs. Only `qwen3.5:9b`
-has been tried.
+The script loads it, and stops with an error naming `BRAVE_API_KEY` if it is missing.
+
+`--context` is required: it names the cluster to investigate, and the script stops with an error without it. Use the
+name of your own context (`kubectl config get-contexts` lists them), for example `--context minikube`.
+
+There is no namespace flag. The script lists the cluster's namespaces and scans every one except the system ones (those
+starting with `kube-`), one after another, onto one board. A namespace that cannot be listed, for lack of permission for
+example, is reported and skipped. `LLM_MODEL` and `OLLAMA_HOST` change the model and where Ollama runs. Only
+`qwen3.5:9b` has been tried.
 
 ### Watching a run
 
-`pnpm war-room` prints the address of a live view, <http://127.0.0.1:5555>. It shows a card for each pod, with who has
-it and, once done, the cause, the evidence and what the tools cannot show. The page refreshes every second, so you can
-watch the tasks being worked on. The script keeps serving it after the agents finish, until you press Ctrl+C.
+`pnpm war-room` prints the address of a live view, <http://127.0.0.1:5555>. At the top it says which cluster and model
+the run is using, how many pods Triage checked and how many were unhealthy, what the team is doing right now (scanning,
+which agent is working, finished), and a line for each namespace, with the reason when one could not be scanned.
 
-The view only reads the board. It accepts connections from your own machine only, and shows everything on the board as
+Below that is a card for each task, headed `namespace / pod`, with who has it and, once done, the cause, the evidence
+and what the tools cannot show. A web **hypothesis** is drawn apart from a finding, with a dashed bar and the label
+"unverified: from a web search", so it is never taken for one. The page refreshes every second, so you can watch the
+tasks being worked on. The script keeps serving it after the agents finish, until you press Ctrl+C.
+
+The view only reads the board and the run. It accepts connections from your own machine only, and shows everything as
 plain text, because findings quote log lines and a log can contain anything.
 
 Part of a real run, as printed in the terminal:
@@ -110,14 +121,14 @@ pnpm format:check
 An agent has a narrow job and a small set of tools. Splitting the work keeps each one focused, and will let only one
 of them ever change the cluster.
 
-| Agent      | Job                                                 | Runs on | Status    |
-| ---------- | --------------------------------------------------- | ------- | --------- |
-| Triage     | Finds unhealthy pods and creates one task for each  | code    | built     |
-| Logs       | Takes pods that have run: reads their logs          | a model | built     |
-| Events     | Takes pods that never started: reads their events   | a model | built     |
-| Web        | Searches the web for an error the logs quoted       | a model | built     |
-| Remediator | Proposes a fix; applies it only after approval      | a model | not built |
-| Reviewer   | Checks the proposed fix before the engineer sees it | a model | not built |
+| Agent      | Job                                                   | Runs on | Status    |
+| ---------- | ----------------------------------------------------- | ------- | --------- |
+| Triage     | Finds unhealthy pods in each namespace, one task each | code    | built     |
+| Logs       | Takes pods that have run: reads their logs            | a model | built     |
+| Events     | Takes pods that never started: reads their events     | a model | built     |
+| Web        | Searches the web for an error the logs quoted         | a model | built     |
+| Remediator | Proposes a fix; applies it only after approval        | a model | not built |
+| Reviewer   | Checks the proposed fix before the engineer sees it   | a model | not built |
 
 **The web agent.** After Logs or Events closes a task, code decides whether the error is worth a search: the pod
 crashed on its own (last reason `Error`, not OOMKilled or an image problem) and the finding quotes a log line. If so, it
@@ -186,12 +197,17 @@ is missing, or if the name does not match the folder.
   not want to share, so do not run it against workloads whose logs are sensitive.
 - The web agent searches for every application crash, including messages that explain themselves, such as
   `DATABASE_URL is not set`. Code cannot tell which ones need it.
-- A hypothesis is only as good as the model's reading of three search results. For the `gateway` pod it listed `chown`
-  and `chmod` fixes, which its prompt forbids, and missed that the pod runs as a non-root user.
+- A hypothesis is only as good as the model's reading of three search results. For the `gateway` pod it first listed
+  `chown` and `chmod` fixes, which its prompt forbids. After the prompt was tightened the fixes were gone, but it still
+  missed that the pod runs as a non-root user. Search results are not filtered for age, so an old documentation page can
+  be among the sources.
+- The search text can still hold a name that is internal to your cluster. Only the pod name, the timestamp and the
+  process ids are removed, so a log line such as `could not connect to ledger-db:5432` sends `ledger-db:5432` to Brave.
 - The live view exists only while the script runs, on port 5555, and has no login.
 
 ## Next
 
-Remediator and Reviewer with an approval gate, persistent storage for the board (SQLite) so past incidents can be
-viewed, and evaluation runs against deliberately broken clusters. The evaluation is also where the web agent's prompt
+Removing names that are internal to the cluster (hosts, ports, service names) from the search text, then Remediator and
+Reviewer with an approval gate, persistent storage for the board (SQLite) so past incidents can be viewed, and
+evaluation runs against deliberately broken clusters. The evaluation is also where the web agent's prompt
 gets tuned, on more than one pod.

@@ -68,7 +68,7 @@ describe("the tools of each worker", () => {
 
   it("web: web_search and submit_hypothesis, with no cluster tool and no skills", async () => {
     const board = createMemoryBoard();
-    const task = await claimed(board, "web", lookupTaskDescription("checkout-d6466c98c-kcwnw", query));
+    const task = await claimed(board, "web", lookupTaskDescription("shop", "checkout-d6466c98c-kcwnw", query));
     expect(names(worker("web").tools({ board, task }))).toEqual(["submit_hypothesis", "web_search"]);
   });
 
@@ -97,7 +97,7 @@ describe("submitting a result", () => {
 
   it("web: submit_hypothesis completes this task and posts a hypothesis, not a finding", async () => {
     const board = createMemoryBoard();
-    const task = await claimed(board, "web", lookupTaskDescription("checkout-d6466c98c-kcwnw", query));
+    const task = await claimed(board, "web", lookupTaskDescription("shop", "checkout-d6466c98c-kcwnw", query));
     const tools = worker("web").tools({ board, task });
 
     await tools.find((t) => t.name === "web_search")!.invoke({});
@@ -126,7 +126,7 @@ describe("submitting a result", () => {
 describe("the links in the web worker's hypothesis", () => {
   it("are the links of the search results, even when the model sends different ones", async () => {
     const board = createMemoryBoard();
-    const task = await claimed(board, "web", lookupTaskDescription("checkout-d6466c98c-kcwnw", query));
+    const task = await claimed(board, "web", lookupTaskDescription("shop", "checkout-d6466c98c-kcwnw", query));
     const tools = worker("web", answering(recorded)).tools({ board, task });
 
     await tools.find((t) => t.name === "web_search")!.invoke({});
@@ -141,7 +141,7 @@ describe("the links in the web worker's hypothesis", () => {
 
   it("only count links the model was shown: at most the first three results", async () => {
     const board = createMemoryBoard();
-    const task = await claimed(board, "web", lookupTaskDescription("checkout-d6466c98c-kcwnw", query));
+    const task = await claimed(board, "web", lookupTaskDescription("shop", "checkout-d6466c98c-kcwnw", query));
     const tools = worker("web", answering(recorded)).tools({ board, task });
 
     await tools.find((t) => t.name === "web_search")!.invoke({});
@@ -154,7 +154,7 @@ describe("the links in the web worker's hypothesis", () => {
 
   it("must come from a search: submitting before web_search is refused", async () => {
     const board = createMemoryBoard();
-    const task = await claimed(board, "web", lookupTaskDescription("checkout-d6466c98c-kcwnw", query));
+    const task = await claimed(board, "web", lookupTaskDescription("shop", "checkout-d6466c98c-kcwnw", query));
     const submit = worker("web")
       .tools({ board, task })
       .find((t) => t.name === "submit_hypothesis")!;
@@ -167,7 +167,7 @@ describe("the links in the web worker's hypothesis", () => {
 describe("the web worker's search", () => {
   it("searches for the query written in its task, and nothing else", async () => {
     const board = createMemoryBoard();
-    const task = await claimed(board, "web", lookupTaskDescription("checkout-d6466c98c-kcwnw", query));
+    const task = await claimed(board, "web", lookupTaskDescription("shop", "checkout-d6466c98c-kcwnw", query));
     const fetchMock = answering();
     const search = worker("web", fetchMock)
       .tools({ board, task })
