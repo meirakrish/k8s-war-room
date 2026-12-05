@@ -10,7 +10,8 @@ For example, `checkout` shows `Error` and its logs say `DATABASE_URL is not set`
 k8s-war-room does that investigation with a team of agents. It hands the engineer the likely cause and the evidence for
 it. The goal is to also propose a fix, with nothing changing in the cluster until the engineer approves it.
 
-**Where it stands:** the investigation works, with agents that communicate through a board served over MCP. Proposing
+**Where it stands:** the investigation works, with agents that communicate through a board served over MCP. When the
+logs show an error that needs explaining, a web agent searches for it and posts what the results suggest. Proposing
 and applying fixes is not built yet. There is no agent framework: the agent loop is written by hand
 ([src/agents/loop.ts](src/agents/loop.ts)).
 
@@ -18,13 +19,14 @@ and applying fixes is not built yet. There is no agent framework: the agent loop
 
 You need Node 22.19 or newer, [pnpm](https://pnpm.io), [minikube](https://minikube.sigs.k8s.io) with a container
 runtime for it (Docker Desktop, or Colima), a recent `kubectl` (the tools use `kubectl events`), and
-[Ollama](https://ollama.com) with the `qwen3.5:9b` model. Setup on macOS is below.
+[Ollama](https://ollama.com) with the `qwen3.5:9b` model, and a [Brave Search API](https://brave.com/search/api/) key
+for the web agent. Setup on macOS is below.
 
 ```bash
 pnpm install
 ollama pull qwen3.5:9b
 
-# a cluster with healthy pods and three broken ones (healthy.yaml first: it creates the namespace)
+# a cluster with healthy pods and four broken ones (healthy.yaml first: it creates the namespace)
 minikube start -p war-room
 kubectl --context war-room apply -f cluster/healthy.yaml
 kubectl --context war-room apply -f cluster/broken.yaml
@@ -34,7 +36,13 @@ pnpm war-room --context war-room --verbose  # the same, with the model's message
 pnpm investigate --context war-room         # a single agent doing the whole job, for comparison
 ```
 
-`--context` is required: it names the cluster to investigate, and the script stops with an error without it. Use the name
+The web agent needs the key in a file called `.env` in the project root (git ignores it):
+
+```
+BRAVE_API_KEY=your-key-here
+```
+
+The script loads it, and stops with an error naming `BRAVE_API_KEY` if it is missing. `--context` is required: it names the cluster to investigate, and the script stops with an error without it. Use the name
 of your own context (`kubectl config get-contexts` lists them), for example `--context minikube`. The namespace (`shop`)
 is set in [src/war-room.ts](src/war-room.ts). `LLM_MODEL` and `OLLAMA_HOST` change the model and where Ollama runs. Only `qwen3.5:9b`
 has been tried.
@@ -107,9 +115,15 @@ of them ever change the cluster.
 | Triage     | Finds unhealthy pods and creates one task for each  | code    | built     |
 | Logs       | Takes pods that have run: reads their logs          | a model | built     |
 | Events     | Takes pods that never started: reads their events   | a model | built     |
-| Web        | Searches the web for the error message              | a model | not built |
+| Web        | Searches the web for an error the logs quoted       | a model | built     |
 | Remediator | Proposes a fix; applies it only after approval      | a model | not built |
 | Reviewer   | Checks the proposed fix before the engineer sees it | a model | not built |
+
+**The web agent.** After Logs or Events closes a task, code decides whether the error is worth a search: the pod
+crashed on its own (last reason `Error`, not OOMKilled or an image problem) and the finding quotes a log line. If so, it
+puts a lookup task on the board. The Web agent takes it, searches once, and posts a **hypothesis**, never a finding: it
+says what the sources suggest and what the search does not confirm. The search text is fixed by code, so the model types
+no query, and the links on the post are the ones the search returned, so the model cannot copy one wrongly. Logs and Events always run first, so the lookup tasks they create are waiting.
 
 Triage started as a model and is now plain code. Which pods are unhealthy, which have logs and what is known about them
 are facts in the pod summary, and the model got them wrong: it created tasks for healthy pods and made up an exit code.
@@ -139,6 +153,10 @@ It keeps its data in memory, so each run starts empty.
 - **Read-only.** Every cluster call goes through one function that allows only `get`, `logs`, `describe` and `events`,
   runs `kubectl` without a shell, and always names the cluster context.
 - **Model input is checked.** Namespaces and pod names must match Kubernetes naming rules before they reach `kubectl`.
+- **The web search is fixed by code.** The text comes from the cleaned log line in the task: no pod name, namespace,
+  timestamp or process id. The model never types a query.
+- **Web text is untrusted.** Results are limited to three, with their snippets cut short and marked as untrusted web
+  content. A web result is posted as a `hypothesis`, so nothing downstream treats it as a verified finding.
 - **A model cannot choose who it is.** The agent name and the task id are fixed by code when its tools are created.
 
 ## Skills
@@ -164,9 +182,16 @@ is missing, or if the name does not match the folder.
 - A small local model varies between runs and does not always follow a runbook completely.
 - `pod_logs` does not choose a container, so pods with several containers are not handled.
 - `board-mcp` trusts the agent name its client sends, which is acceptable only for a local, single-user setup.
+- The web agent sends the quoted log line to Brave Search. A log line can contain anything, including values you would
+  not want to share, so do not run it against workloads whose logs are sensitive.
+- The web agent searches for every application crash, including messages that explain themselves, such as
+  `DATABASE_URL is not set`. Code cannot tell which ones need it.
+- A hypothesis is only as good as the model's reading of three search results. For the `gateway` pod it listed `chown`
+  and `chmod` fixes, which its prompt forbids, and missed that the pod runs as a non-root user.
 - The live view exists only while the script runs, on port 5555, and has no login.
 
 ## Next
 
 Remediator and Reviewer with an approval gate, persistent storage for the board (SQLite) so past incidents can be
-viewed, and evaluation runs against deliberately broken clusters.
+viewed, and evaluation runs against deliberately broken clusters. The evaluation is also where the web agent's prompt
+gets tuned, on more than one pod.

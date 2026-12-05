@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { lookupTaskDescription } from "../src/agents/lookup.ts";
 import { createWorkers } from "../src/agents/roster.ts";
@@ -9,8 +11,10 @@ const skills: Skill[] = [{ name: "oomkilled", description: "Use when a pod was O
 const apiKey = "secret-key-123";
 const query = 'nginx: [emerg] mkdir() "/var/cache/nginx/client_temp" failed (13: Permission denied)';
 
-const answering = () =>
-  vi.fn(async (..._args: Parameters<typeof fetch>) => new Response(JSON.stringify({ web: { results: [] } })));
+const recorded = readFileSync(join(import.meta.dirname, "fixtures", "brave-search.json"), "utf8");
+
+const answering = (body = JSON.stringify({ web: { results: [] } })) =>
+  vi.fn(async (..._args: Parameters<typeof fetch>) => new Response(body));
 
 const workers = (fetch = answering()) => createWorkers({ context: "minikube", skills, apiKey, fetch });
 const worker = (name: string, fetch = answering()) => workers(fetch).find((w) => w.name === name)!;
@@ -31,7 +35,6 @@ const finding = {
 };
 const hypothesis = {
   explanation: "sources suggest a non-root user",
-  sources: "https://example.com/a",
   notVerified: "the pod spec",
 };
 
@@ -95,11 +98,10 @@ describe("submitting a result", () => {
   it("web: submit_hypothesis completes this task and posts a hypothesis, not a finding", async () => {
     const board = createMemoryBoard();
     const task = await claimed(board, "web", lookupTaskDescription("checkout-d6466c98c-kcwnw", query));
-    const submit = worker("web")
-      .tools({ board, task })
-      .find((t) => t.name === "submit_hypothesis")!;
+    const tools = worker("web").tools({ board, task });
 
-    await submit.invoke(hypothesis);
+    await tools.find((t) => t.name === "web_search")!.invoke({});
+    await tools.find((t) => t.name === "submit_hypothesis")!.invoke(hypothesis);
 
     expect((await board.listAllTasks())[0]).toMatchObject({ id: task.id, status: "closed" });
     expect(await board.listAllPosts()).toMatchObject([{ author: "web", type: "hypothesis", taskId: task.id }]);
@@ -118,6 +120,47 @@ describe("submitting a result", () => {
     const tasks = await board.listAllTasks();
     expect(tasks.find((t) => t.id === first.id)!.status).toBe("closed");
     expect(tasks.find((t) => t.id === second.id)!.status).toBe("inProgress");
+  });
+});
+
+describe("the links in the web worker's hypothesis", () => {
+  it("are the links of the search results, even when the model sends different ones", async () => {
+    const board = createMemoryBoard();
+    const task = await claimed(board, "web", lookupTaskDescription("checkout-d6466c98c-kcwnw", query));
+    const tools = worker("web", answering(recorded)).tools({ board, task });
+
+    await tools.find((t) => t.name === "web_search")!.invoke({});
+    await tools
+      .find((t) => t.name === "submit_hypothesis")!
+      .invoke({ ...hypothesis, sources: "https://stackoverflow.com/questions/7046840/wrong" });
+
+    const evidence = (await board.listAllPosts())[0]!.evidence;
+    expect(evidence).toContain("https://stackoverflow.com/questions/70446840/");
+    expect(evidence).not.toContain("7046840/wrong");
+  });
+
+  it("only count links the model was shown: at most the first three results", async () => {
+    const board = createMemoryBoard();
+    const task = await claimed(board, "web", lookupTaskDescription("checkout-d6466c98c-kcwnw", query));
+    const tools = worker("web", answering(recorded)).tools({ board, task });
+
+    await tools.find((t) => t.name === "web_search")!.invoke({});
+    await tools.find((t) => t.name === "submit_hypothesis")!.invoke(hypothesis);
+
+    const evidence = (await board.listAllPosts())[0]!.evidence;
+    expect(evidence.split(", ")).toHaveLength(3);
+    expect(evidence).not.toContain("github.com/nginx/docker-nginx/issues/524"); // the fourth result
+  });
+
+  it("must come from a search: submitting before web_search is refused", async () => {
+    const board = createMemoryBoard();
+    const task = await claimed(board, "web", lookupTaskDescription("checkout-d6466c98c-kcwnw", query));
+    const submit = worker("web")
+      .tools({ board, task })
+      .find((t) => t.name === "submit_hypothesis")!;
+
+    await expect(submit.invoke(hypothesis)).rejects.toThrow(/web_search/);
+    expect((await board.listAllTasks())[0]).toMatchObject({ status: "inProgress" });
   });
 });
 

@@ -28,6 +28,11 @@ describe("webSystemPrompt", () => {
     expect(prompt).toMatch(/no (commands|recommendations|fix)/i);
   });
 
+  it("says the links are attached for the model, so it does not type any", () => {
+    expect(prompt).toMatch(/attached/i);
+    expect(prompt).not.toMatch(/sources \(/);
+  });
+
   it("ends the task with the single word done, like the other agents", () => {
     expect(prompt).toMatch(/done/);
   });

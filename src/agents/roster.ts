@@ -56,9 +56,16 @@ export const createWorkers = (opts: RosterOptions): WorkerAgent[] => {
         if (!query) {
           throw new Error(`Task ${task.id} is for the web agent but holds no query to search for`);
         }
+        // The links in the hypothesis are the ones the search returned, not ones the model typed.
+        let links: string[] | undefined;
         return [
-          webSearchTool({ apiKey: opts.apiKey, query, fetch: opts.fetch }),
-          submitHypothesisTool({ board, agent: "web", taskId: task.id }),
+          webSearchTool({
+            apiKey: opts.apiKey,
+            query,
+            fetch: opts.fetch,
+            onResults: (results) => (links = results.map((r) => r.url)),
+          }),
+          submitHypothesisTool({ board, agent: "web", taskId: task.id, sources: () => links }),
         ];
       },
     },

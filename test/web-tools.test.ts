@@ -98,6 +98,31 @@ describe("web_search tool", () => {
     expect((error as Error).message).not.toContain(apiKey);
   });
 
+  it("gives code the results the model is shown, through onResults", async () => {
+    const seen: { title: string; url: string; snippet: string }[][] = [];
+    const tool = webSearchTool({ apiKey, query, fetch: answering(recorded), onResults: (r) => seen.push(r) });
+
+    await tool.invoke({});
+
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toHaveLength(3);
+    expect(seen[0]![1]!.url).toMatch(/^https:\/\/stackoverflow\.com\/questions\/70446840\//);
+  });
+
+  it("calls onResults with an empty list when nothing was found", async () => {
+    const seen: unknown[][] = [];
+    const body = JSON.stringify({ web: { results: [] } });
+    await webSearchTool({ apiKey, query, fetch: answering(body), onResults: (r) => seen.push(r) }).invoke({});
+    expect(seen).toEqual([[]]);
+  });
+
+  it("does not call onResults when the search fails", async () => {
+    const seen: unknown[][] = [];
+    const tool = webSearchTool({ apiKey, query, fetch: answering("no", 403), onResults: (r) => seen.push(r) });
+    await tool.invoke({}).catch(() => {});
+    expect(seen).toEqual([]);
+  });
+
   it("refuses to be created with an empty query", () => {
     expect(() => webSearchTool({ apiKey, query: "", fetch: answering(recorded) })).toThrow();
   });

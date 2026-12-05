@@ -82,31 +82,55 @@ export const submitFindingTool = (_opts: { board: Board; agent: string; taskId: 
 
 export const submitHypothesisSchema = z.object({
   explanation: resultField("What the search results say the cause usually is, phrased as what the sources suggest"),
-  sources: resultField("The links of the results the explanation rests on"),
   notVerified: resultField("What the search does not confirm about this pod or cluster"),
 });
+
+const MAX_EVIDENCE = 500;
+const NO_SOURCES = "no sources: the search returned no results";
+
+/** The links as evidence, whole links only: a cut link is worse than a missing one. */
+const linksAsEvidence = (urls: readonly string[]): string => {
+  const kept: string[] = [];
+  for (const url of urls) {
+    if ([...kept, url].join(", ").length > MAX_EVIDENCE) break;
+    kept.push(url);
+  }
+  return kept.length > 0 ? kept.join(", ") : NO_SOURCES;
+};
 
 /**
  * How the web agent delivers the result of its task: it completes the task and posts a hypothesis, never a finding,
  * because web text is untrusted and nothing may act on it without a person. The agent must have claimed the task.
  * A task that is already completed is refused, so there is one result per task.
+ *
+ * The links come from code, not from the model: `sources` returns the links of the results the search tool gave, or
+ * undefined if it has not run. A model copying a link can get a character wrong, and a wrong link looks like a real one.
  */
-export const submitHypothesisTool = (_opts: { board: Board; agent: string; taskId: string }): StructuredToolInterface =>
+export const submitHypothesisTool = (_opts: {
+  board: Board;
+  agent: string;
+  taskId: string;
+  sources: () => readonly string[] | undefined;
+}): StructuredToolInterface =>
   tool(
-    async ({ explanation, sources, notVerified }: { explanation: string; sources: string; notVerified: string }) => {
+    async ({ explanation, notVerified }: { explanation: string; notVerified: string }) => {
+      const urls = _opts.sources();
+      if (urls === undefined) {
+        throw new Error("Call web_search before submit_hypothesis: there are no search results yet");
+      }
       if (!(await _opts.board.completeTask(_opts.agent, _opts.taskId))) {
         throw new Error("This task is not yours to complete, or its result was already submitted");
       }
       const text = `Explanation: ${explanation}\nNot verified: ${notVerified}`;
-      await _opts.board.addPost(_opts.agent, "hypothesis", text, sources, _opts.taskId);
+      await _opts.board.addPost(_opts.agent, "hypothesis", text, linksAsEvidence(urls), _opts.taskId);
       return "hypothesis submitted, the task is complete";
     },
     {
       name: "submit_hypothesis",
       description:
-        "Delivers the result of your web lookup and completes your task. Call it once, after you have read the search " +
-        "results. It is a hypothesis, not a finding: say what the sources suggest, name the links, and say what the " +
-        "search does not confirm. If the search found nothing, say that.",
+        "Delivers the result of your web lookup and completes your task. Call it once, after web_search. It is a " +
+        "hypothesis, not a finding: say what the sources suggest and what the search does not confirm. The links of " +
+        "the results are attached for you. If the search found nothing, say that.",
       schema: submitHypothesisSchema,
     },
   );

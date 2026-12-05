@@ -4,7 +4,7 @@ const stripHtmlRegex = (html: string): string => {
   return html.replace(/<[^>]*>/g, "");
 };
 
-interface BraveSearchResult {
+export interface SearchResult {
   title: string;
   url: string;
   snippet: string;
@@ -49,7 +49,7 @@ async function braveGet(query: string, apiKey: string, _fetch?: typeof fetch): P
 export const braveSearch = async (
   query: string,
   _opts: { apiKey: string; fetch?: typeof fetch },
-): Promise<BraveSearchResult[]> => {
+): Promise<SearchResult[]> => {
   const res = [];
 
   if (query.length === 0) {
