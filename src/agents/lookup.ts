@@ -4,6 +4,24 @@ import { lookupQuery } from "../web/lookup.ts";
 // Triage writes "Namespace: shop, Pod: <name>, phase: ..." and a pod name has no commas.
 const POD = /Pod: ([^,\s]+)/;
 
+// The text before the query in a lookup task. Both the writer and the reader of the description use it.
+const QUERY_MARKER = "Search the web for an explanation of this error: ";
+
+/** The text of a lookup task: the pod it is about, then the error to search for. */
+export const lookupTaskDescription = (pod: string, query: string): string => `Pod: ${pod}\n${QUERY_MARKER}${query}`;
+
+/**
+ * The error to search for, read back out of a lookup task. Everything after the first marker is the query, even if the
+ * query contains the marker's words. Returns undefined for a task that is not a lookup, or has an empty query.
+ */
+export const queryFromLookupTask = (description: string): string | undefined => {
+  const start = description.indexOf(QUERY_MARKER);
+  if (start === -1) {
+    return undefined;
+  }
+  return description.slice(start + QUERY_MARKER.length) || undefined;
+};
+
 /**
  * After a task is closed, puts a task for the web agent on the board if the finding quotes an error worth searching
  * for (see lookupQuery). The description names the pod, so the board shows the lookup with the pod it is about.
@@ -31,6 +49,5 @@ export const createLookupTask = async (board: Board, task: Task): Promise<string
     return undefined;
   }
 
-  const description = `Pod: ${pod}\nSearch the web for an explanation of this error: ${query}`;
-  return board.addTask("lookup", description, "web");
+  return board.addTask("lookup", lookupTaskDescription(pod, query), "web");
 };

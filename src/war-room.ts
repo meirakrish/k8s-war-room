@@ -19,16 +19,16 @@ import { eventsSystemPrompt } from "./agents/events.ts";
 import type { WorkerAgent } from "./agents/workers.ts";
 import { startViewServer } from "./view/server.ts";
 import { parseCliArgs } from "./args.ts";
+import { createLookupTask } from "./agents/lookup.ts";
 
 const namespace = "shop";
 const serverPort = 5555;
 
 // llm-kit turns thinking off by default. With it off, qwen3.5 sometimes returned an empty reply instead of a tool call.
 const { context, verbose } = parseCliArgs(process.argv);
-// console.log("context:",context,"verbose:",verbose);
 
 const llm = await createLlmClient(resolveLlmConfig(), { think: true });
-// console.log("model", llm.model);
+console.log("Model:", llm.model);
 
 const skills = loadSkills(join(import.meta.dirname, "..", "skills"));
 const skillsDesc = describeSkills(skills);
@@ -106,10 +106,19 @@ for (const { name: agent, systemPrompt, clusterTool } of agents) {
       isDone,
       (why, attempt) => console.warn(`agent[${agent}], task ${task.id}, attempt ${attempt} of 2: ${why}`),
     );
+
     if (result) printTranscript(result);
 
     if (!(await isDone())) {
       console.warn(`task ${task.id} got no result, so it stays in progress`);
+    }
+
+    const foundTask = (await board.listAllTasks()).find((t) => t.id === task.id && t.status === "closed");
+    if (foundTask) {
+      const lookupTaskId = await createLookupTask(board, foundTask);
+      if (typeof lookupTaskId !== "undefined") {
+        console.log(`agent[${agent}] finished task ${task.id}, so lookup task ${lookupTaskId} is waiting for web`);
+      }
     }
   }
 }

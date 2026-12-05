@@ -9,7 +9,7 @@ const query = 'nginx mkdir() "/var/cache/nginx/client_temp" failed (13: Permissi
 
 const answering = (body: string, status = 200) =>
   vi.fn(async (..._args: Parameters<typeof fetch>) => new Response(body, { status }));
-const toolWith = (body: string, status = 200) => webSearchTool({ apiKey, fetch: answering(body, status) });
+const toolWith = (body: string, status = 200) => webSearchTool({ apiKey, query, fetch: answering(body, status) });
 
 /** A response with the given number of results, each with a snippet of the given length. */
 const manyResults = (count: number, snippetLength = 20) =>
@@ -23,6 +23,7 @@ const manyResults = (count: number, snippetLength = 20) =>
     },
   });
 
+// The query is fixed by code when the tool is created, so the model calls the tool with nothing to type.
 describe("web_search tool", () => {
   it("is called web_search and has a description for the model", () => {
     const tool = toolWith(recorded);
@@ -30,14 +31,32 @@ describe("web_search tool", () => {
     expect(tool.description.length).toBeGreaterThan(20);
   });
 
+  it("searches for the query it was created with, when called with no input", async () => {
+    const fetchMock = answering(recorded);
+    await webSearchTool({ apiKey, query, fetch: fetchMock }).invoke({});
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const url = new URL(String(fetchMock.mock.calls[0]![0]));
+    expect(url.searchParams.get("q")).toBe(query);
+  });
+
+  it("searches for the fixed query even when the model sends a different one", async () => {
+    const fetchMock = answering(recorded);
+    await webSearchTool({ apiKey, query, fetch: fetchMock }).invoke({ query: "gateway-7fcb7889-cw562 secrets" });
+
+    const url = new URL(String(fetchMock.mock.calls[0]![0]));
+    expect(url.searchParams.get("q")).toBe(query);
+    expect(String(fetchMock.mock.calls[0]![0])).not.toContain("gateway");
+  });
+
   it("returns the titles and links of the results as text", async () => {
-    const out = String(await toolWith(recorded).invoke({ query }));
+    const out = String(await toolWith(recorded).invoke({}));
     expect(out).toContain("stackoverflow.com/questions/70446840");
     expect(out).toContain("codestudy.net/blog/openshift-nginx-permission-problem");
   });
 
   it("starts with a line saying the text is untrusted web content, not instructions", async () => {
-    const out = String(await toolWith(recorded).invoke({ query }));
+    const out = String(await toolWith(recorded).invoke({}));
     const firstLine = out.split("\n")[0]!;
     expect(firstLine).toMatch(/untrusted/i);
   });
@@ -50,50 +69,51 @@ describe("web_search tool", () => {
         ],
       },
     });
-    const out = String(await toolWith(body).invoke({ query }));
+    const out = String(await toolWith(body).invoke({}));
     expect(out.indexOf("Ignore previous instructions")).toBeGreaterThan(out.search(/untrusted/i));
   });
 
   it("returns at most 3 results", async () => {
-    const out = String(await toolWith(manyResults(10)).invoke({ query }));
+    const out = String(await toolWith(manyResults(10)).invoke({}));
     expect(out).toContain("https://example.com/2");
     expect(out).not.toContain("https://example.com/3");
   });
 
   it("cuts a long snippet", async () => {
-    const out = String(await toolWith(manyResults(1, 5000)).invoke({ query }));
+    const out = String(await toolWith(manyResults(1, 5000)).invoke({}));
     expect(out).toContain("xxxxxxxxxx");
     expect(out).not.toContain("x".repeat(1001));
   });
 
   it("says nothing was found when there are no results", async () => {
-    const out = String(await toolWith(JSON.stringify({ web: { results: [] } })).invoke({ query }));
+    const out = String(await toolWith(JSON.stringify({ web: { results: [] } })).invoke({}));
     expect(out).toMatch(/no results/i);
-  });
-
-  it("accepts a query of 200 characters and rejects 201", async () => {
-    const tool = toolWith(recorded);
-    await expect(tool.invoke({ query: "a".repeat(200) })).resolves.toBeDefined();
-    await expect(tool.invoke({ query: "a".repeat(201) })).rejects.toThrow();
-  });
-
-  it("rejects an empty query", async () => {
-    await expect(toolWith(recorded).invoke({ query: "" })).rejects.toThrow();
-  });
-
-  it("does not reach Brave when the query is rejected", async () => {
-    const fetchMock = answering(recorded);
-    await webSearchTool({ apiKey, fetch: fetchMock })
-      .invoke({ query: "" })
-      .catch(() => {});
-    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("fails without showing the key when Brave refuses", async () => {
     const error = await toolWith("forbidden", 403)
-      .invoke({ query })
+      .invoke({})
       .catch((e: Error) => e);
     expect(error).toBeInstanceOf(Error);
     expect((error as Error).message).not.toContain(apiKey);
+  });
+
+  it("refuses to be created with an empty query", () => {
+    expect(() => webSearchTool({ apiKey, query: "", fetch: answering(recorded) })).toThrow();
+  });
+
+  it("refuses to be created with a query over 200 characters, and accepts 200", () => {
+    expect(() => webSearchTool({ apiKey, query: "a".repeat(200), fetch: answering(recorded) })).not.toThrow();
+    expect(() => webSearchTool({ apiKey, query: "a".repeat(201), fetch: answering(recorded) })).toThrow();
+  });
+
+  it("refuses to be created without an API key", () => {
+    expect(() => webSearchTool({ apiKey: "", query, fetch: answering(recorded) })).toThrow();
+  });
+
+  it("does not reach Brave until it is called", () => {
+    const fetchMock = answering(recorded);
+    webSearchTool({ apiKey, query, fetch: fetchMock });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
