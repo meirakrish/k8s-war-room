@@ -214,3 +214,19 @@ describe("createLookupTask across namespaces", () => {
     expect(await webTasks(board)).toHaveLength(0);
   });
 });
+
+describe("createLookupTask: names internal to the cluster", () => {
+  it("does not write the service name or the port into the lookup task", async () => {
+    const board = createMemoryBoard();
+    const description =
+      "Namespace: billing, Pod: ledger-6cdbbf88d5-zp9fq, phase: Running, container: app, state: waiting, reason: CrashLoopBackOff, last reason: Error, last exit code: 1, restart count: 6";
+    const evidence = `reason CrashLoopBackOff, exit code 1, restart count 6, last log line "ERROR: could not connect to ledger-db:5432: connection refused"`;
+    const task = await finished(board, description, evidence);
+
+    await createLookupTask(board, task);
+
+    const [web] = await webTasks(board);
+    expect(web!.description).toContain("connection refused");
+    expect(web!.description).not.toMatch(/ledger-db|5432/);
+  });
+});

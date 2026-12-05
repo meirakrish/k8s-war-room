@@ -32,12 +32,10 @@ Triage (code) ──tasks──▶ board (board-mcp) ◀──findings── Log
 
 ## Order of work
 
-1. **Search text privacy**: strip names that are internal to the cluster (hosts, ports, service names) from the text sent
-   to Brave. See the web agent section: `ledger-db:5432` went out in the last real run.
-2. **Phase C**: Remediator and Reviewer, with an approval button on the live view. The first question is what a fix may
+1. **Phase C**: Remediator and Reviewer, with an approval button on the live view. The first question is what a fix may
    change in the cluster, since it is the first thing that would write to it.
-3. **SQLite** for the board, when something has to survive a restart (the approval gate, or viewing past incidents).
-4. **Phase D, last**: an evaluation script that runs the team several times and counts, per pod, whether the task closed
+2. **SQLite** for the board, when something has to survive a restart (the approval gate, or viewing past incidents).
+3. **Phase D, last**: an evaluation script that runs the team several times and counts, per pod, whether the task closed
    with the right cause; then chaos runs with new kinds of breakage. All prompts and runbooks were tuned on the same three
    pods, so this is where we find out how general they are.
 
@@ -96,9 +94,31 @@ cluster, version or namespace it was looking at. It was designed first as a clic
 **Real run:** three namespaces (`billing`, `default`, `shop`), 9 pods checked, 6 unhealthy, 6 tasks closed, and 3 lookups
 closed with a hypothesis (`billing/ledger`, `shop/checkout`, `shop/gateway`). The header followed the run: logs, then
 events, then web, then finished. It took about four minutes. One gap showed: the `ledger` log line is `could not connect
-to ledger-db:5432`, and the search for it included `ledger-db:5432`. `lookupQuery` removes only the pod name, the
-timestamp and the process ids. The original web agent design said code would strip internal hostnames, and that was never
-built, so it is first in the order of work.
+to ledger-db:5432`, and the search for it included `ledger-db:5432`. The original web agent design said code would strip
+internal hostnames, and that had never been built. It is now (see "Search text privacy").
+
+## Search text privacy
+
+The text sent to Brave is a log line, and a log line can name things that only mean something inside the cluster. The
+first real run with `billing` sent `ledger-db:5432`. `removeInternalNames` (`src/web/lookup.ts`) now takes out three
+kinds of text, and `lookupQuery` applies it after the timestamp, process ids and pod name and before the length limit:
+
+- **host and port pairs:** `ledger-db:5432`, `redis-master:6379`, `registry.example.com:443`. A public host with a port is
+  removed too, because the rule cannot tell public from internal.
+- **cluster DNS names,** with a port if they have one: `*.svc`, `*.svc.cluster.local`, `*.pod.cluster.local`,
+  `*.cluster.local`.
+- **IPv4 addresses,** with a port if they have one.
+
+What is left is tidied (`could not connect to ledger-db:5432: connection refused` becomes `could not connect to:
+connection refused`), and text with none of them comes back unchanged. If nothing is left, there is nothing to search for
+and no lookup is made. The names are **removed, not replaced** by a word, so the search gets no word that was not in the
+log.
+
+**Limits, all pinned by tests or noted here:** a bare service name with no port (`could not resolve ledger-db`) and a
+two-part name (`ledger-db.billing`, which looks like `github.com`) are not recognised and are still sent. The rule is also
+too keen in two places: a short image tag such as `redis:7`, and any `word:123` pair such as `status:404`, look like a
+host and a port and are removed. Image tags with a dot or a dash after the number (`nginx:1.27-alpine`) are kept. A list
+of the cluster's own service and namespace names would close the first gap, and was not built.
 
 ## The web agent: how it works
 

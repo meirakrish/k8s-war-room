@@ -219,13 +219,14 @@ is missing, or if the name does not match the folder.
   `chown` and `chmod` fixes, which its prompt forbids. After the prompt was tightened the fixes were gone, but it still
   missed that the pod runs as a non-root user. Search results are not filtered for age, so an old documentation page can
   be among the sources.
-- The search text can still hold a name that is internal to your cluster. Only the pod name, the timestamp and the
-  process ids are removed, so a log line such as `could not connect to ledger-db:5432` sends `ledger-db:5432` to Brave.
+- Before the search text is sent, the pod name, the timestamp, the process ids, host and port pairs, cluster DNS names
+  and IP addresses are removed, so `could not connect to ledger-db:5432` is sent as `could not connect to`. A bare
+  service name with no port, and a two-part name like `ledger-db.billing`, are not recognised, and so are still sent. The
+  rule also takes out a short image tag such as `redis:7`, and any `word:123` pair such as `status:404`.
 - The live view exists only while the script runs, on port 5555, and has no login.
 
 ## Next
 
-Removing names that are internal to the cluster (hosts, ports, service names) from the search text, then Remediator and
-Reviewer with an approval gate, persistent storage for the board (SQLite) so past incidents can be viewed, and
+Remediator and Reviewer with an approval gate, persistent storage for the board (SQLite) so past incidents can be viewed, and
 evaluation runs against deliberately broken clusters. The evaluation is also where the web agent's prompt
 gets tuned, on more than one pod.
