@@ -76,3 +76,72 @@ describe("triage", () => {
     expect(tasks[0]!.description).toContain("Pending");
   });
 });
+
+// The Remediator needs a Deployment to name, so Triage writes the owner into the task, after the phase.
+describe("triage: the owner", () => {
+  const crashing = (owner?: { kind: string; name: string }): PodSummary => ({
+    name: "recommender-5c5b6ccfbc-chds4",
+    phase: "Running",
+    readyCount: 0,
+    totalCount: 1,
+    ...(owner && { owner }),
+    containers: [
+      {
+        name: "app",
+        state: "waiting",
+        ready: false,
+        reason: "CrashLoopBackOff",
+        restartCount: 4,
+        lastReason: "OOMKilled",
+        lastExitCode: 137,
+      },
+    ],
+  });
+
+  it("writes the owner into the task, after the phase", async () => {
+    const { tasks } = await triaged([crashing({ kind: "Deployment", name: "recommender" })]);
+
+    expect(tasks[0]!.description).toContain("phase: Running, owner: Deployment/recommender, container: app");
+  });
+
+  it("writes nothing about the owner when the pod has none", async () => {
+    const { tasks } = await triaged([crashing()]);
+
+    expect(tasks[0]!.description).not.toContain("owner");
+  });
+
+  it("writes the owner for a pod that never started too", async () => {
+    const pending: PodSummary = {
+      name: "payments-5d966647dc-hp8zq",
+      phase: "Pending",
+      readyCount: 0,
+      totalCount: 1,
+      owner: { kind: "Deployment", name: "payments" },
+      containers: [
+        {
+          name: "app",
+          state: "waiting",
+          ready: false,
+          reason: "ImagePullBackOff",
+          restartCount: 0,
+          message: "not found",
+        },
+      ],
+    };
+
+    const { tasks } = await triaged([pending]);
+
+    expect(tasks[0]!.forAgent).toBe("events");
+    expect(tasks[0]!.description).toContain("owner: Deployment/payments");
+  });
+
+  it("keeps the facts the rest of the system reads, in the same form", async () => {
+    const { tasks } = await triaged([crashing({ kind: "Deployment", name: "recommender" })]);
+
+    expect(tasks[0]!.description).toMatch(/Namespace: shop, Pod: recommender-5c5b6ccfbc-chds4,/);
+    expect(tasks[0]!.description).toContain(", reason: CrashLoopBackOff");
+    expect(tasks[0]!.description).toContain("last reason: OOMKilled");
+    expect(tasks[0]!.description).toContain("last exit code: 137");
+    expect(tasks[0]!.description).toContain("restart count: 4");
+  });
+});

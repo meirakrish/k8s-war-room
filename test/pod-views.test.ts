@@ -392,3 +392,58 @@ describe("buildPodViews", () => {
     expect(view!.tasks[0]!.cause).toBe("<img src=x onerror=alert(1)>");
   });
 });
+
+describe("buildPodViews: the owner", () => {
+  it("reads the owner Triage wrote, as a kind and a name", () => {
+    const description = triageText(
+      "shop",
+      "recommender-5c5b6ccfbc-9h2j9",
+      "owner: Deployment/recommender, reason: CrashLoopBackOff, restart count: 3",
+    );
+    const [view] = buildPodViews([task({ description, forAgent: "logs" })], []);
+
+    expect(view!.owner).toEqual({ kind: "Deployment", name: "recommender" });
+  });
+
+  it("leaves the owner out when the task does not say", () => {
+    const [view] = buildPodViews([task({ description: crashed("shop", "x-5d4c8b7f9-aaaaa"), forAgent: "logs" })], []);
+    expect(view!.owner).toBeUndefined();
+  });
+
+  it("does not take the owner for the reason, or the reason for the owner", () => {
+    const description = `Namespace: shop, Pod: p-5d4c8b7f9-aaaaa, phase: Running, owner: Deployment/p, container: app, state: waiting, reason: CrashLoopBackOff, restart count: 2`;
+    const [view] = buildPodViews([task({ description, forAgent: "logs" })], []);
+
+    expect(view).toMatchObject({ reason: "CrashLoopBackOff", restarts: 2, owner: { kind: "Deployment", name: "p" } });
+  });
+});
+
+describe("buildPodViews: the remediator's tasks", () => {
+  it("leaves them out of a pod's tasks and steps, since a proposal is not a finding and has no panel yet", () => {
+    const logs = task({
+      description: crashed("shop", "x-5d4c8b7f9-aaaaa"),
+      forAgent: "logs",
+      status: "closed",
+      claimedBy: "logs",
+    });
+    const fix = task({
+      description: "Namespace: shop, Pod: x-5d4c8b7f9-aaaaa, owner: Deployment/x\nCause: c\nEvidence: e",
+      forAgent: "remediator",
+      status: "closed",
+      claimedBy: "remediator",
+    });
+
+    const [view] = buildPodViews([logs, fix], [finding(logs.id)]);
+
+    expect(view!.tasks.map((t) => t.agent)).toEqual(["logs"]);
+    expect(view!.steps.map((s) => s.label)).toEqual(["Triage", "logs"]);
+  });
+
+  it("does not make a view of its own for a remediator's task", () => {
+    const fix = task({
+      description: "Namespace: shop, Pod: y-5d4c8b7f9-bbbbb, owner: Deployment/y",
+      forAgent: "remediator",
+    });
+    expect(buildPodViews([fix], [])).toEqual([]);
+  });
+});

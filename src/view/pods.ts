@@ -26,6 +26,8 @@ export interface PodTaskView {
 export interface PodView {
   namespace: string;
   pod: string;
+  /** What the pod belongs to, for example a Deployment. Left out when its task does not say. */
+  owner?: { kind: string; name: string };
   /** What the pod shows now, for example CrashLoopBackOff. Left out when its task does not say. */
   reason?: string;
   /** Why its last run ended, for example OOMKilled. */
@@ -44,6 +46,12 @@ const NAMESPACE = /Namespace: ([^,\s]+)/;
 const POD = /Pod: ([^,\s]+)/;
 
 const STATE: Record<TaskStatus, PodState> = { open: "waiting", inProgress: "working", closed: "done" };
+
+/** The owner Triage wrote, as `owner: Deployment/recommender`. */
+function ownerFrom(text: string): { kind: string; name: string } | undefined {
+  const match = /, owner: ([A-Za-z]+)\/([^,\s]+)/.exec(text);
+  return match?.[1] && match[2] ? { kind: match[1], name: match[2] } : undefined;
+}
 
 const capture = (pattern: RegExp, text: string): string | undefined => pattern.exec(text)?.[1]?.trim();
 const number = (text: string | undefined): number | undefined => (text === undefined ? undefined : Number(text));
@@ -96,7 +104,8 @@ function stateOf(tasks: readonly PodTaskView[]): PodState {
  */
 export function buildPodViews(tasks: readonly Task[], posts: readonly Post[]): PodView[] {
   const groups = new Map<string, { namespace: string; pod: string; tasks: Task[] }>();
-  for (const task of tasks) {
+  // The remediator's tasks carry proposals, not findings. They are left out of a pod's panels until the page shows them.
+  for (const task of tasks.filter((t) => t.forAgent !== "remediator")) {
     const { namespace, pod, key } = podOf(task);
     const group = groups.get(key) ?? { namespace, pod, tasks: [] };
     group.tasks.push(task);
@@ -116,6 +125,7 @@ export function buildPodViews(tasks: readonly Task[], posts: readonly Post[]): P
         lastReason: capture(/last reason: ([^,]+)/, source),
         exitCode: number(capture(/last exit code: (\d+)/, source) ?? capture(/(?:^|, )exit code: (\d+)/, source)),
         restarts: number(capture(/restart count: (\d+)/, source)),
+        owner: ownerFrom(source),
       }),
       state,
       steps: [

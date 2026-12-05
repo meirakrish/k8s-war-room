@@ -17,6 +17,7 @@ import { AIMessage } from "@langchain/core/messages";
 import { startViewServer } from "./view/server.ts";
 import { parseCliArgs } from "./args.ts";
 import { createLookupTask } from "./agents/lookup.ts";
+import { createRemediationTasks } from "./agents/remediation.ts";
 import { createWorkers } from "./agents/roster.ts";
 
 const serverPort = 5555;
@@ -108,6 +109,12 @@ if (scans.every((scan) => scan.error)) {
 const agents = createWorkers({ context, skills, apiKey: process.env.BRAVE_API_KEY ?? "" });
 
 for (const { name: agent, systemPrompt, tools: buildTools } of agents) {
+  // The remediator is last. Everything else is known about a pod by now, so its tasks are made now.
+  if (agent === "remediator") {
+    for (const id of await createRemediationTasks(board)) {
+      console.log(`remediation task ${id} is waiting for the remediator`);
+    }
+  }
   for (const task of await board.listOpenTasks(agent)) {
     const claimRes: boolean = await board.claimTask(agent, task.id);
     if (!claimRes) {

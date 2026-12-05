@@ -39,6 +39,34 @@ Triage (code) ──tasks──▶ board (board-mcp) ◀──findings── Log
    with the right cause; then chaos runs with new kinds of breakage. All prompts and runbooks were tuned on the same three
    pods, so this is where we find out how general they are.
 
+## Phase C: the design (decided, nothing built yet)
+
+The goal is a proposed fix that nothing applies until a person approves it. What was decided:
+
+- **This project never changes the cluster.** The writer stays out: `kubectl.ts` stays read-only and nothing is added to
+  it. A fix is a proposal, and approving it shows the `kubectl` command for the engineer to copy and run.
+- **A model never types a command.** The Remediator fills in a structured proposal: the namespace, the Deployment, a
+  summary, the reason, the risk, and one change from a short list (set an image, set a memory limit, or `manual` for
+  anything that needs a person to decide, such as a value nobody can invent). Every field is checked against a strict
+  pattern, and code builds the command from them. The context in the command is quoted for a shell if it needs it.
+- **A proposal is posts on the board, as decisions.** The board's `decision` post type was unused until now. The Remediator
+  posts the proposal, the Reviewer posts its verdict, and the page posts the approval as the author `engineer`. A model
+  cannot post as `engineer`, because an agent's name is fixed by code when its tools are made. The page works out the
+  proposal's state from the posts.
+- **The Reviewer can block.** It is a second model that reads the proposal and the evidence and says `ok` or `block`, with
+  reasons. A blocked proposal cannot be approved: the server refuses it, not only the page, and the page shows the
+  reasons. The engineer can still make the change by hand with `kubectl`, outside the project.
+- **Approval is a button on the page, with a token for each run.** The page has only ever read. A localhost page can be
+  called by any website open in the same browser, so the approval request needs a secret that only this run knows: it is
+  generated when the script starts and printed in the terminal link. The server also checks the request's `Host` and
+  `Origin` headers.
+- **The command is hidden until approval.** That is friction, not security: the board is local, and anyone who can reach it
+  can read the post.
+
+Build order, each step tests first: the proposal and its command; the pod's owner in the pod summary, so a proposal can
+name the Deployment; the Remediator and the Reviewer, and the tasks code creates for them; the approval endpoint and its
+token; the page.
+
 ## Scanning the cluster and the live view
 
 Built and run once against minikube with `shop` and `billing` (`cluster/billing.yaml`: a healthy `invoices`, a crashing

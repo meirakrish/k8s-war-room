@@ -4,6 +4,7 @@ import { kubectl } from "./kubectl.ts";
 import { summarizePods } from "./pods.ts";
 import { truncateMiddle } from "@meirakrish/llm-kit";
 import { MAX_EVENTS, summarizeEvents } from "./events.ts";
+import { summarizeWorkload } from "./workload.ts";
 
 /**
  * What the model may send as a namespace: a valid Kubernetes name (lowercase letters, digits, '-'; starts and ends
@@ -133,5 +134,37 @@ export const eventsTool = (_opts: { context: string }): StructuredToolInterface 
         "Use it for a pod that never started or never became ready (Pending, ImagePullBackOff, scheduling or probe failures): " +
         "such a pod has no logs, and its events say why.",
       schema: eventsToolSchema,
+    },
+  );
+
+/** What the model may send as a Deployment name: a DNS subdomain, which cannot start with a dash, so it cannot be a flag. */
+export const workloadNameSchema = z
+  .string()
+  .describe("The name of the Deployment to read")
+  .regex(
+    /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$/,
+    "Only low case letters, numbers, dashes and dots allowed",
+  )
+  .max(253, "Must be at most 253 characters");
+
+export const workloadToolSchema = z.object({ namespace: namespaceSchema, deployment: workloadNameSchema });
+
+/**
+ * The `get_workload` tool: what the Remediator reads before it proposes a change. It runs `kubectl get deployment` and
+ * returns each container's name, image and memory request and limit, and never an environment variable.
+ */
+export const workloadTool = (_opts: { context: string }): StructuredToolInterface =>
+  tool(
+    async ({ namespace, deployment }: { namespace: string; deployment: string }) => {
+      const jsonStr: string = await kubectl(["get", "deployment", deployment, "-n", namespace, "-o", "json"], _opts);
+      return JSON.stringify(summarizeWorkload(JSON.parse(jsonStr)));
+    },
+    {
+      name: "get_workload",
+      description:
+        "Reads one Deployment: its replicas, and for each container its name, image and memory request and limit. " +
+        "Use it before you propose a change, so the image or the limit you name is the one that is really there. " +
+        "It does not show environment variables.",
+      schema: workloadToolSchema,
     },
   );

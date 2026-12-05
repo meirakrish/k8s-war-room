@@ -39,8 +39,8 @@ const hypothesis = {
 };
 
 describe("createWorkers", () => {
-  it("lists logs and events before web, so web finds the lookup tasks they create", () => {
-    expect(workers().map((w) => w.name)).toEqual(["logs", "events", "web"]);
+  it("lists logs and events before web, and the remediator last, so each finds the tasks the others create", () => {
+    expect(workers().map((w) => w.name)).toEqual(["logs", "events", "web", "remediator"]);
   });
 
   it("throws when there is no API key, and names the variable", () => {
@@ -184,5 +184,60 @@ describe("the web worker's search", () => {
     const board = createMemoryBoard();
     const task = await claimed(board, "web", podTask);
     expect(() => worker("web").tools({ board, task })).toThrow();
+  });
+});
+
+describe("the remediator worker", () => {
+  const remediationText =
+    "Namespace: shop, Pod: recommender-5c5b6ccfbc-9h2j9, owner: Deployment/recommender\nCause: killed for exceeding its memory limit\nEvidence: reason OOMKilled, exit code 137";
+  const proposal = {
+    summary: "Raise the memory limit of recommender from 64Mi to 128Mi",
+    reason: "The container was killed for exceeding its 64Mi memory limit.",
+    risk: "Uses more memory on the node, and the pods restart.",
+    change: { action: "set_memory_limit", container: "app", memory: "128Mi" },
+  };
+
+  it("has get_workload and propose_fix, and nothing that can change the cluster or search the web", async () => {
+    const board = createMemoryBoard();
+    const task = await claimed(board, "remediator", remediationText);
+
+    expect(names(worker("remediator").tools({ board, task }))).toEqual(["get_workload", "propose_fix"]);
+  });
+
+  it("proposes for the namespace and the Deployment written in its task, and completes that task", async () => {
+    const board = createMemoryBoard();
+    const task = await claimed(board, "remediator", remediationText);
+    const propose = worker("remediator")
+      .tools({ board, task })
+      .find((t) => t.name === "propose_fix")!;
+
+    await propose.invoke(proposal);
+
+    expect((await board.listAllTasks())[0]).toMatchObject({ id: task.id, status: "closed" });
+    const [post] = await board.listAllPosts();
+    expect(post).toMatchObject({ author: "remediator", type: "decision", taskId: task.id });
+    expect(JSON.parse(post!.evidence)).toMatchObject({ namespace: "shop", workload: "recommender" });
+  });
+
+  it("cannot be aimed at another namespace or Deployment by the model", async () => {
+    const board = createMemoryBoard();
+    const task = await claimed(board, "remediator", remediationText);
+    const propose = worker("remediator")
+      .tools({ board, task })
+      .find((t) => t.name === "propose_fix")!;
+
+    await expect(propose.invoke({ ...proposal, namespace: "kube-system", workload: "coredns" })).rejects.toThrow();
+    expect(await board.listAllPosts()).toEqual([]);
+  });
+
+  it("throws when its task names no Deployment, instead of proposing for something else", async () => {
+    const board = createMemoryBoard();
+    const task = await claimed(board, "remediator", "Namespace: shop, Pod: p-5d4c8b7f9-aaaaa, owner: DaemonSet/p");
+
+    expect(() => worker("remediator").tools({ board, task })).toThrow();
+  });
+
+  it("has a system prompt", () => {
+    expect(worker("remediator").systemPrompt("").length).toBeGreaterThan(50);
   });
 });

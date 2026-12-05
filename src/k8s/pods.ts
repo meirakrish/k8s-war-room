@@ -14,9 +14,17 @@ export interface ContainerSummary {
   lastExitCode?: number;
 }
 
+/** What a pod belongs to. A Deployment's pod is owned by a ReplicaSet, and this names the Deployment. */
+export interface PodOwner {
+  kind: string;
+  name: string;
+}
+
 export interface PodSummary {
   name: string;
   phase: string;
+  /** Left out for a pod that has no owner. */
+  owner?: PodOwner;
   readyCount: number;
   totalCount: number;
   containers?: ContainerSummary[];
@@ -36,9 +44,17 @@ interface RawContainerStatus {
   lastState?: Record<string, RawState>;
 }
 
+interface RawOwnerReference {
+  kind: string;
+  name: string;
+  controller?: boolean;
+}
+
 interface RawPod {
   metadata: {
     name: string;
+    labels?: Record<string, string>;
+    ownerReferences?: RawOwnerReference[] | null;
   };
   status: {
     phase: string;
@@ -48,11 +64,32 @@ interface RawPod {
 
 const MAX_MESSAGE_LENGTH = 500;
 
+/**
+ * Who owns the pod: the reference marked as its controller, else the first. A ReplicaSet made by a Deployment is named
+ * `<deployment>-<pod-template-hash>`, and the pod carries that hash as a label, so when the name ends in the pod's own
+ * hash the owner is the Deployment. Otherwise the owner is kept as it is, and nothing is guessed.
+ */
+function ownerOf(metadata: RawPod["metadata"]): PodOwner | undefined {
+  const references = metadata.ownerReferences ?? [];
+  const reference = references.find((r) => r.controller) ?? references[0];
+  if (!reference) {
+    return undefined;
+  }
+
+  const hash = metadata.labels?.["pod-template-hash"];
+  if (reference.kind === "ReplicaSet" && hash && reference.name.endsWith(`-${hash}`)) {
+    return { kind: "Deployment", name: reference.name.slice(0, -(hash.length + 1)) };
+  }
+  return { kind: reference.kind, name: reference.name };
+}
+
 export const summarizePods = (podList: { items: RawPod[] }): PodSummary[] => {
   const xx = podList.items.map((x) => {
+    const owner = ownerOf(x.metadata);
     return {
       name: x.metadata.name,
       phase: x.status.phase,
+      ...(owner && { owner }),
       containers: !x.status.containerStatuses
         ? undefined
         : x.status.containerStatuses.map((y) => {

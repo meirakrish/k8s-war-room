@@ -2,7 +2,7 @@
 import type { StructuredToolInterface } from "@langchain/core/tools";
 import type { Board, Task } from "../board/types.ts";
 
-export const WORKER_NAMES = ["logs", "events", "web"] as const;
+export const WORKER_NAMES = ["logs", "events", "web", "remediator"] as const;
 
 export type WorkerName = (typeof WORKER_NAMES)[number];
 
