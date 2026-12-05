@@ -71,6 +71,9 @@ example, is reported and skipped. `LLM_MODEL` and `OLLAMA_HOST` change the model
   and the evidence, which is collapsed. A web **hypothesis** is drawn apart from a finding, with a dashed amber border and
   the label "unverified", so it is never taken for one. Its sources are the links of the search results.
 
+The title, the summary and the filters stay pinned at the top while the pods scroll underneath them. On a narrow screen,
+where the sidebar sits above the content, they scroll with the page instead.
+
 The page refreshes every second, so you can watch the tasks being worked on. The script keeps serving it after the agents
 finish, until you press Ctrl+C.
 

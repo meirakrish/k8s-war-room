@@ -82,8 +82,13 @@ cluster, version or namespace it was looking at. It was designed first as a clic
   `kubectl get nodes -o json` (`src/k8s/cluster.ts`), both with the allowed `get` verb. Each is read on its own and
   `getClusterInfo` never throws: a user may be allowed to read the version and not to list nodes, so what could not be
   read is left out and explained in the panel.
+- **The top block is pinned.** The title, the four summary tiles and the filters stay in view with a solid background
+  while only the pods scroll (`position: sticky`). It takes about 290 px, which is a lot of a short window, so a more
+  compact version (pin only the title and the filters) is the first thing to try if it feels heavy. On a narrow screen
+  (under 860 px) it is not pinned: the sidebar is above the content there, and a pinned block would leave little room.
 - **Dropped:** a line for each node (`minikube · control-plane`). With one node it told the reader nothing, and "1 / 1
-  ready" says what matters. The roles are still read.
+  ready" says what matters. The roles are still read. The sidebar's footer (the model and the start time) went too: the
+  model is now the line under the context, and the start time is still in `/api/run` as `startedAt`, not drawn.
 - **Tested without a browser:** the grouping, the scopes, the cluster parsing, the header words and the endpoints have
   tests. The page's own tests are string checks. Its looks were checked in the browser pane, against sample data and
   against a real run of the team on minikube, in light and dark.
