@@ -4,22 +4,18 @@ import { join } from "node:path";
 import { createLlmClient, resolveLlmConfig } from "@meirakrish/llm-kit";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { runAgentLoop, type LoopOptions, type LoopResult } from "./agents/loop.ts";
-import { logsSystemPrompt } from "./agents/logs.ts";
 import { runWithRetry } from "./agents/retry.ts";
 import { triage } from "./agents/triage.ts";
 import { createMcpBoard } from "./mcp/board-client.ts";
 import { formatBoard } from "./board/view.ts";
-import { submitFindingTool } from "./board/tools.ts";
-import { eventsTool, listPodsTool, podLogsTool } from "./k8s/tools.ts";
+import { listPodsTool } from "./k8s/tools.ts";
 import { describeSkills } from "./skills/describe.ts";
 import { loadSkills } from "./skills/loader.ts";
-import { loadSkillTool } from "./skills/tool.ts";
 import { AIMessage } from "@langchain/core/messages";
-import { eventsSystemPrompt } from "./agents/events.ts";
-import type { WorkerAgent } from "./agents/workers.ts";
 import { startViewServer } from "./view/server.ts";
 import { parseCliArgs } from "./args.ts";
 import { createLookupTask } from "./agents/lookup.ts";
+import { createWorkers } from "./agents/roster.ts";
 
 const namespace = "shop";
 const serverPort = 5555;
@@ -75,13 +71,11 @@ console.log("triage is looking at the namespace...");
 const pods = JSON.parse(String(await listPodsTool({ context }).invoke({ namespace })));
 await triage(board, namespace, pods);
 
-// What differs between the model agents. Everything else (claim, run, retry, check) is the same for all of them.
-const agents: WorkerAgent[] = [
-  { name: "logs", systemPrompt: logsSystemPrompt, clusterTool: podLogsTool({ context }) },
-  { name: "events", systemPrompt: eventsSystemPrompt, clusterTool: eventsTool({ context }) },
-];
+// What differs between the model agents (see roster.ts). Everything else (claim, run, retry, check) is the same for all.
+// Throws when BRAVE_API_KEY is missing, before any agent starts.
+const agents = createWorkers({ context, skills, apiKey: process.env.BRAVE_API_KEY ?? "" });
 
-for (const { name: agent, systemPrompt, clusterTool } of agents) {
+for (const { name: agent, systemPrompt, tools: buildTools } of agents) {
   for (const task of await board.listOpenTasks(agent)) {
     const claimRes: boolean = await board.claimTask(agent, task.id);
     if (!claimRes) {
@@ -89,7 +83,7 @@ for (const { name: agent, systemPrompt, clusterTool } of agents) {
     }
 
     const system = systemPrompt(skillsDesc);
-    const tools = [clusterTool, loadSkillTool(skills), submitFindingTool({ board, agent, taskId: task.id })];
+    const tools = buildTools({ board, task });
 
     const loopOptions: LoopOptions = {
       llm,
@@ -99,7 +93,7 @@ for (const { name: agent, systemPrompt, clusterTool } of agents) {
       maxSteps: 10,
     };
     console.log(`agent[${agent}] is working on task ${task.id}...`);
-    // submit_finding completes the task, so a closed task means the result is on the board.
+    // submit_finding and submit_hypothesis complete the task, so a closed task means the result is on the board.
     const isDone = async () => (await board.listAllTasks()).some((t) => t.id === task.id && t.status === "closed");
     const result = await runWithRetry(
       () => runAgentLoop(loopOptions),
