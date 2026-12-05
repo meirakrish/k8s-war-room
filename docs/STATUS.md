@@ -12,83 +12,104 @@ How we work is in [CLAUDE.md](../CLAUDE.md). How to run it is in the [README](..
 
 ```
 Triage (code) ──tasks──▶ board (board-mcp) ◀──findings── Logs, Events (models)
+                              │  ▲
+        lookup tasks (code) ──┘  └── hypotheses ── Web (model, Brave Search)
                               │
                               └──▶ live view in the browser (http://127.0.0.1:5555)
 ```
 
 | Done                                                                                          | Not done                                               |
 | --------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| Cluster tools: `list_pods`, `pod_logs`, `get_events` (read-only, input checked)               | Web agent (being designed, see below)                  |
-| Skills: loader, `load_skill`, runbooks `oomkilled`, `image-pull-error`, `crashloop-app-error` | Remediator, Reviewer, approval gate (Phase C)          |
-| Board: tasks and posts, in memory, served by `board-mcp` over stdio                           | Board in SQLite (postponed, see decisions)             |
-| Agents: Triage (code), Logs, Events, with `submit_finding` and one retry                      | Evaluation and chaos runs (Phase D, deliberately last) |
+| Cluster tools: `list_pods`, `pod_logs`, `get_events` (read-only, input checked)               | Remediator, Reviewer, approval gate (Phase C)          |
+| Skills: loader, `load_skill`, runbooks `oomkilled`, `image-pull-error`, `crashloop-app-error` | Board in SQLite (postponed, see decisions)             |
+| Board: tasks and posts, in memory, served by `board-mcp` over stdio                           | Evaluation and chaos runs (Phase D, deliberately last) |
+| Agents: Triage (code), Logs, Events, with `submit_finding` and one retry                      | Tuning the web agent's prompt (see the web agent)      |
 | Live view of the board in the browser                                                         |                                                        |
+| Web agent: lookup tasks made by code, a fixed-query Brave search, `submit_hypothesis`         |                                                        |
 
-268 tests, none of which needs a cluster or a model. CI runs typecheck, format check and tests on Node 22 and 24.
+355 tests, none of which needs a cluster, a model or a network. CI runs typecheck, format check and tests on Node 22 and 24.
 
 ## Order of work
 
-1. **Web agent**: still being designed.
-2. **Phase C**: Remediator and Reviewer, with an approval button on the live view. The first question is what a fix may
+1. **Phase C**: Remediator and Reviewer, with an approval button on the live view. The first question is what a fix may
    change in the cluster, since it is the first thing that would write to it.
-3. **SQLite** for the board, when something has to survive a restart (the approval gate, or viewing past incidents).
-4. **Phase D, last**: an evaluation script that runs the team several times and counts, per pod, whether the task closed
+2. **SQLite** for the board, when something has to survive a restart (the approval gate, or viewing past incidents).
+3. **Phase D, last**: an evaluation script that runs the team several times and counts, per pod, whether the task closed
    with the right cause; then chaos runs with new kinds of breakage. All prompts and runbooks were tuned on the same three
    pods, so this is where we find out how general they are.
 
-## The web agent: the open design discussion
+## The web agent: how it works
 
-Nothing is built. What was settled in discussion:
+Built and run once against minikube. Settled in discussion, and what was built:
 
-- **It adds little for the current pods**, whose errors explain themselves. Add a fourth broken pod to
-  `cluster/broken.yaml` with a cryptic message (for example nginx logging `bind() to 0.0.0.0:80 failed (13: Permission
-denied)`), or there is nothing to test it on.
-- **When it runs:** when a finding quotes an error that no runbook explains. Not when the logs were unreadable, because
-  then there is no text to search for. Proposed: `submit_finding` gets an optional field, such as `needsLookup`, holding
-  the error text to search for. The agent that read the error knows best whether it understood it. The alternative,
-  creating a web task whenever no skill was loaded, was judged too broad.
-- **Its own server:** `web-mcp` over stdio like `board-mcp`, with one tool, `web_search(query)`, returning a few titles,
-  links and snippets. No full pages for now.
-- **Security:**
-  - The query holds only the quoted error text, never pod names, namespaces or internal hostnames. Code strips obvious
-    identifiers, and the prompt says to search the message, not the incident.
-  - Web text is untrusted. Results are cut short and marked as untrusted. A web result is posted as a `hypothesis`, never
-    as a `finding`, and Phase C must not act on it without a person.
-- **Open decisions:** the search provider (needs an API key; Brave Search or Tavily have free tiers), or start with a fake
-  `web_search` that returns fixed results, so everything can be built and tested first. The fake first was suggested.
+- **A fourth broken pod,** `gateway` in `cluster/broken.yaml`: nginx as a non-root user, logging `mkdir()
+"/var/cache/nginx/client_temp" failed (13: Permission denied)`. The other pods' errors explain themselves, so there
+  was nothing to look up before it. (The first idea was a `bind()` error. The real log showed the `mkdir()` one first.)
+- **When it runs is decided by code, not by the model.** A model asked "did you understand this error?" would nearly
+  always say yes. `lookupQuery` (`src/web/lookup.ts`) says a lookup is wanted when the task's pod crashed on its own
+  (last reason `Error`, exit code not 137) and the finding's evidence quotes a log line. `createLookupTask`
+  (`src/agents/lookup.ts`) then puts a task for `web` on the board, once per pod. The earlier idea of an optional
+  `needsLookup` field in `submit_finding` was dropped for this reason.
+- **A plain tool, not a `web-mcp` server.** `board-mcp` is a server because it holds state and rules and has several
+  users, including tests that run against two implementations. A search has no state and one user, so a server would add
+  a process and a client for nothing. `braveSearch` takes `fetch` as a parameter, so it can move behind MCP later.
+- **No fake search.** The tests use one recorded real Brave response (`test/fixtures/brave-search.json`), so they need
+  no network or key.
+- **The query is fixed by code.** The lookup task's text holds the pod name and the cleaned error line. Code reads the
+  line back (`queryFromLookupTask`) and creates `web_search` with it, so the model calls it with no input. The pod name
+  is in the task so the board shows the lookup with its pod, but a model cannot copy it into a search.
+- **It posts a hypothesis,** with `submit_hypothesis` (explanation and not verified). Web text is untrusted, so
+  nothing may act on it without a person.
+- **The links are attached by code.** In the second run the model copied a Stack Overflow link with a digit missing, and
+  a wrong link looks like a real one. So the post's evidence is the links of the results the search returned (the three
+  the model was shown, whole links only, within 500 characters). `submit_hypothesis` is refused until `web_search` has
+  run.
+- **A missing `BRAVE_API_KEY` is an error,** thrown when the workers are created, before any agent starts.
+
+**First real run:** both lookups closed with a hypothesis and real source links. `checkout` (`DATABASE_URL is not set`)
+got a harmless general explanation. `gateway` is the weak one: the hypothesis blamed directory permissions and gave
+`chown` and `chmod` fixes, although the prompt says to give none, and it did not name the non-root user, which the
+results mention. The prompt was then tightened: no commands, paths or settings even if every result gives one, and
+list each possible cause instead of picking one. In a second run the fixes were gone, but the non-root cause was still
+missing, and the model had dropped a digit from a link (see above). One run on one pod proves little, and tuning the
+prompt on `gateway` alone is the trap described under "Things that are easy to trip over", so more tuning belongs with
+the evaluation runs in Phase D. The query sent to Brave was not logged in either run. The code and its tests guarantee
+it, but nobody has seen the request.
 
 ## Decisions and why
 
-| Decision                                                                       | Why                                                                                                                                                                                                       |
-| ------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| No agent framework; the loop is hand-written                                   | the project is for learning and for the portfolio                                                                                                                                                         |
-| **Triage is code, not a model**                                                | a model gave tasks to healthy pods and made up an exit code (`0` for a pod that never ran). Which pods are unhealthy, and which have logs, are facts in the pod summary. Models are for reading evidence. |
-| Agents are data (`WorkerAgent`: name, prompt, cluster tool) served by one loop | adding an agent is one entry, and a missing field is a type error                                                                                                                                         |
-| A model finishes a task with `submit_finding`, which also completes the task   | "a post exists" proved nothing. The tool's fields (cause, evidence, not visible) must all be present.                                                                                                     |
-| A task without a result stays `inProgress` and gets one more try               | no silent "done"                                                                                                                                                                                          |
-| The model never supplies its own agent name or task id                         | fixed by code when the tool is created, so a model cannot post as someone else                                                                                                                            |
-| **Thinking is on** for the model (`think: true` in `war-room.ts`)              | `llm-kit` turns it off by default, and `qwen3.5:9b` then returned an empty reply instead of a tool call on some tasks. Reproduced directly against Ollama.                                                |
-| `pod_logs` falls back to the current log when the previous one is gone         | when a container has just terminated, the previous run's log is already deleted and the error is in the current one                                                                                       |
-| The board is its own program (`board-mcp`), used through the `Board` interface | the same tests run against the memory board and the MCP board                                                                                                                                             |
-| stdio transport for `board-mcp`                                                | one script holds all agents, so one child process is enough. HTTP when something else must connect.                                                                                                       |
-| SQLite postponed                                                               | nothing needs the board to outlive a run yet. `Board` is the interface to implement; keep Postgres possible later.                                                                                        |
-| The view server is a function taking a `Board` (`startViewServer`)             | it can move into a standalone program later without a rewrite                                                                                                                                             |
-| Kubernetes access goes through one function (`kubectl.ts`)                     | allowlist `get`, `logs`, `describe`, `events`; no shell; the context is always given                                                                                                                      |
+| Decision                                                                                 | Why                                                                                                                                                                                                       |
+| ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| No agent framework; the loop is hand-written                                             | the project is for learning and for the portfolio                                                                                                                                                         |
+| **Triage is code, not a model**                                                          | a model gave tasks to healthy pods and made up an exit code (`0` for a pod that never ran). Which pods are unhealthy, and which have logs, are facts in the pod summary. Models are for reading evidence. |
+| Agents are data (`WorkerAgent`: name, prompt, tools built per task) served by one loop   | adding an agent is one entry, and a missing field is a type error. Tools are built for each task, so the task id is fixed in them.                                                                        |
+| A model finishes a task with `submit_finding`, which also completes the task             | "a post exists" proved nothing. The tool's fields (cause, evidence, not visible) must all be present.                                                                                                     |
+| A task without a result stays `inProgress` and gets one more try                         | no silent "done"                                                                                                                                                                                          |
+| The model never supplies its own agent name or task id                                   | fixed by code when the tool is created, so a model cannot post as someone else                                                                                                                            |
+| **Thinking is on** for the model (`think: true` in `war-room.ts`)                        | `llm-kit` turns it off by default, and `qwen3.5:9b` then returned an empty reply instead of a tool call on some tasks. Reproduced directly against Ollama.                                                |
+| `pod_logs` falls back to the current log when the previous one is gone                   | when a container has just terminated, the previous run's log is already deleted and the error is in the current one                                                                                       |
+| The board is its own program (`board-mcp`), used through the `Board` interface           | the same tests run against the memory board and the MCP board                                                                                                                                             |
+| stdio transport for `board-mcp`                                                          | one script holds all agents, so one child process is enough. HTTP when something else must connect.                                                                                                       |
+| SQLite postponed                                                                         | nothing needs the board to outlive a run yet. `Board` is the interface to implement; keep Postgres possible later.                                                                                        |
+| The view server is a function taking a `Board` (`startViewServer`)                       | it can move into a standalone program later without a rewrite                                                                                                                                             |
+| The web agent runs after Logs and Events, and its tasks are made by code, not by a model | the loop gives each agent its open tasks in order, so the lookup tasks the first two create are waiting when it starts. Code decides because a model would say it understood every error.                 |
+| Kubernetes access goes through one function (`kubectl.ts`)                               | allowlist `get`, `logs`, `describe`, `events`; no shell; the context is always given                                                                                                                      |
 
 ## Where things are
 
-| Path                     | What                                                                                             |
-| ------------------------ | ------------------------------------------------------------------------------------------------ |
-| `src/war-room.ts`        | the `pnpm war-room` script: starts the board and the view, runs Triage, then each model agent    |
-| `src/args.ts`            | parses `--context` (required) and `--verbose` for both scripts                                   |
-| `src/investigate.ts`     | the older single-agent version, kept for comparison (`pnpm investigate`)                         |
-| `src/agents/`            | the loop, Triage (code), the Logs and Events prompts, the worker list, the retry                 |
-| `src/board/`             | the `Board` interface, the memory board, the tools given to models, the terminal view            |
-| `src/mcp/`               | `board-server.ts` (tools), `board-main.ts` (the process), `board-client.ts` (a `Board` over MCP) |
-| `src/k8s/`               | `kubectl` wrapper and the three cluster tools                                                    |
-| `src/skills/`, `skills/` | the loader and `load_skill`; one folder per runbook                                              |
-| `src/view/`              | the live view: `server.ts` and `index.html`                                                      |
-| `cluster/`               | the manifests for the healthy and broken pods                                                    |
+| Path                     | What                                                                                                          |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| `src/war-room.ts`        | the `pnpm war-room` script: starts the board and the view, runs Triage, then each model agent                 |
+| `src/args.ts`            | parses `--context` (required) and `--verbose` for both scripts                                                |
+| `src/investigate.ts`     | the older single-agent version, kept for comparison (`pnpm investigate`)                                      |
+| `src/agents/`            | the loop, Triage (code), the Logs, Events and Web prompts, `roster.ts` (the workers), lookup tasks, the retry |
+| `src/web/`               | `braveSearch`, the `web_search` tool, and `lookupQuery` (when to search, and for what)                        |
+| `src/board/`             | the `Board` interface, the memory board, the tools given to models, the terminal view                         |
+| `src/mcp/`               | `board-server.ts` (tools), `board-main.ts` (the process), `board-client.ts` (a `Board` over MCP)              |
+| `src/k8s/`               | `kubectl` wrapper and the three cluster tools                                                                 |
+| `src/skills/`, `skills/` | the loader and `load_skill`; one folder per runbook                                                           |
+| `src/view/`              | the live view: `server.ts` and `index.html`                                                                   |
+| `cluster/`               | the manifests for the healthy and broken pods                                                                 |
 
 ## Things that are easy to trip over
 
@@ -100,6 +121,8 @@ denied)`), or there is nothing to test it on.
 - **The model varies between runs.** One run proves little. Prompt and runbook changes were judged by one or two runs
   for a long time, which is why the evaluation script exists on the list.
 - **Only `qwen3.5:9b` through Ollama has been tried.**
+- **`BRAVE_API_KEY` lives in `.env`** (untracked), loaded by `--env-file-if-exists=.env` in the `war-room` script. Without it the
+  script stops with an error. Each lookup costs one Brave query, and the quoted log line leaves your machine.
 - `.claude/` and `skills-lock.json` are not tracked on purpose.
 
 ## Continuing in a new Claude session

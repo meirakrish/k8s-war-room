@@ -1,0 +1,73 @@
+// The model agents, in the order the run gives them their tasks. Logs and events come first, because they are the
+// ones that create lookup tasks, and the web agent must come after them to find those tasks on the board.
+import { submitFindingTool, submitHypothesisTool } from "../board/tools.ts";
+import { eventsTool, podLogsTool } from "../k8s/tools.ts";
+import type { Skill } from "../skills/loader.ts";
+import { loadSkillTool } from "../skills/tool.ts";
+import { webSearchTool } from "../web/tools.ts";
+import { eventsSystemPrompt } from "./events.ts";
+import { logsSystemPrompt } from "./logs.ts";
+import { queryFromLookupTask } from "./lookup.ts";
+import { webSystemPrompt } from "./web.ts";
+import type { WorkerAgent } from "./workers.ts";
+
+export interface RosterOptions {
+  /** The kubectl context the cluster tools use. */
+  context: string;
+  skills: Skill[];
+  /** The Brave Search API key. Without it the web agent cannot work, so creating the roster throws. */
+  apiKey: string;
+  /** Replaces the real `fetch` in the web search, for tests. */
+  fetch?: typeof fetch;
+}
+
+export const createWorkers = (opts: RosterOptions): WorkerAgent[] => {
+  if (!opts.apiKey) {
+    throw new Error("BRAVE_API_KEY is not set. Put it in .env (see the README), or set it in the environment.");
+  }
+
+  const logs = podLogsTool({ context: opts.context });
+  const events = eventsTool({ context: opts.context });
+
+  return [
+    {
+      name: "logs",
+      systemPrompt: logsSystemPrompt,
+      tools: ({ board, task }) => [
+        logs,
+        loadSkillTool(opts.skills),
+        submitFindingTool({ board, agent: "logs", taskId: task.id }),
+      ],
+    },
+    {
+      name: "events",
+      systemPrompt: eventsSystemPrompt,
+      tools: ({ board, task }) => [
+        events,
+        loadSkillTool(opts.skills),
+        submitFindingTool({ board, agent: "events", taskId: task.id }),
+      ],
+    },
+    {
+      name: "web",
+      systemPrompt: webSystemPrompt,
+      tools: ({ board, task }) => {
+        const query = queryFromLookupTask(task.description);
+        if (!query) {
+          throw new Error(`Task ${task.id} is for the web agent but holds no query to search for`);
+        }
+        // The links in the hypothesis are the ones the search returned, not ones the model typed.
+        let links: string[] | undefined;
+        return [
+          webSearchTool({
+            apiKey: opts.apiKey,
+            query,
+            fetch: opts.fetch,
+            onResults: (results) => (links = results.map((r) => r.url)),
+          }),
+          submitHypothesisTool({ board, agent: "web", taskId: task.id, sources: () => links }),
+        ];
+      },
+    },
+  ];
+};
