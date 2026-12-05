@@ -1,4 +1,5 @@
 import type { Board } from "../board/types.ts";
+import { describeRun, type RunInfo } from "./header.ts";
 import http from "node:http";
 import { fileURLToPath } from "node:url";
 import fs from "node:fs/promises";
@@ -8,7 +9,24 @@ const hostname = "127.0.0.1";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-export const startViewServer = async (board: Board, port: number): Promise<{ url: string; close(): Promise<void> }> => {
+export interface ViewServer {
+  url: string;
+  close(): Promise<void>;
+  /** Tells the view about the run: its status, the agent working, what Triage found. What is not given is kept. */
+  update(patch: Partial<RunInfo>): void;
+}
+
+/** `info` is what is known when the run starts: the cluster context and the model. */
+export const startViewServer = async (
+  board: Board,
+  port: number,
+  info: { context: string; model: string } = { context: "", model: "" },
+): Promise<ViewServer> => {
+  let run: RunInfo = { ...info, startedAt: new Date().toISOString(), status: "scanning", scans: [] };
+  const update = (patch: Partial<RunInfo>): void => {
+    run = { ...run, ...patch };
+  };
+
   return new Promise((resolve, reject) => {
     const server = http.createServer(async (req, res) => {
       if (req.url === "/" && req.method === "GET") {
@@ -32,6 +50,9 @@ export const startViewServer = async (board: Board, port: number): Promise<{ url
           res.writeHead(500, { "Content-Type": "text/html; charset=utf-8" });
           res.end("Error loading board data\n");
         }
+      } else if (req.url === "/api/run" && req.method === "GET") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ run, header: describeRun(run) }));
       } else if (req.method && req.method !== "GET") {
         res.writeHead(405, { "Content-Type": "text/plain" });
         res.end("Not Allowed\n");
@@ -61,7 +82,7 @@ export const startViewServer = async (board: Board, port: number): Promise<{ url
           server.close(() => done()); // no new connections; `done` runs once the open ones have ended
           server.closeAllConnections(); // end the open ones now, so we do not wait for the browser to hang up
         });
-      return resolve({ url: `http://${addressObj.address}:${addressObj.port}`, close });
+      return resolve({ url: `http://${addressObj.address}:${addressObj.port}`, close, update });
     });
   });
 };

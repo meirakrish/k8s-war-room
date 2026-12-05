@@ -36,12 +36,14 @@ const board = await createMcpBoard(
   }),
 );
 
-const view = await startViewServer(board, serverPort).catch(async (error: NodeJS.ErrnoException) => {
-  await board.close();
-  if (error.code !== "EADDRINUSE") throw error;
-  console.error(`Port ${serverPort} is already in use. Is another war-room run still open? Stop it with Ctrl+C.`);
-  process.exit(1);
-});
+const view = await startViewServer(board, serverPort, { context, model: llm.model }).catch(
+  async (error: NodeJS.ErrnoException) => {
+    await board.close();
+    if (error.code !== "EADDRINUSE") throw error;
+    console.error(`Port ${serverPort} is already in use. Is another war-room run still open? Stop it with Ctrl+C.`);
+    process.exit(1);
+  },
+);
 console.log("Board view:", view.url);
 
 // Registered before the agents start, so Ctrl+C cleans up at any moment.
@@ -92,6 +94,7 @@ for (const { namespace, pods, unhealthy, error } of scans) {
     error ? `  ${namespace}: could not be scanned: ${error}` : `  ${namespace}: ${pods} pods, ${unhealthy} unhealthy`,
   );
 }
+view.update({ scans, status: "investigating" });
 if (scans.every((scan) => scan.error)) {
   await stopBeforeAgents("Triage could not scan any namespace, so there is nothing to investigate.", 1);
 }
@@ -106,6 +109,7 @@ for (const { name: agent, systemPrompt, tools: buildTools } of agents) {
     if (!claimRes) {
       continue;
     }
+    view.update({ agent });
 
     const system = systemPrompt(skillsDesc);
     const tools = buildTools({ board, task });
@@ -142,6 +146,7 @@ for (const { name: agent, systemPrompt, tools: buildTools } of agents) {
   }
 }
 
+view.update({ status: "finished", agent: undefined });
 console.log(`\n${formatBoard(await board.listAllTasks(), await board.listAllPosts())}`);
 // The view server keeps the script running, so the page stays readable after the agents are done.
 console.log(`\nDone. The board view is still at ${view.url} . Press Ctrl+C to stop.`);
