@@ -8,6 +8,10 @@ import { proposalToPost, type Proposal } from "../src/remediation/proposal.ts";
 import { reviewToPost } from "../src/remediation/review.ts";
 import { proposalStatuses } from "../src/remediation/status.ts";
 import { startViewServer } from "../src/view/server.ts";
+import { createSqliteBoard } from "../src/board/sqlite.ts";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 // The page has only ever read. Approving is the first request that changes anything, so it is guarded: a secret for each
 // run that only the terminal link and the page know, a check of where the request says it came from, and a proposal that
@@ -602,5 +606,60 @@ describe("GET /api/pods: the proposal of a pod", () => {
       ["remediator", "proposal"],
       ["reviewer", "review"],
     ]);
+  });
+});
+
+// A saved run can be shown again with --replay. Its board is read-only, so nothing in it can be approved: the page says
+// so, and the server refuses, with a message that says why, instead of failing on a write.
+describe("a saved run that is shown again", () => {
+  /** A run saved to a file, with a proposal the reviewer passed, then opened read-only. */
+  async function replayed() {
+    const path = join(mkdtempSync(join(tmpdir(), "war-room-replay-")), "run.db");
+    const live = createSqliteBoard(path);
+    const id = await proposalWith(live, ok);
+    const podTask = await live.addTask(
+      "triage",
+      "Namespace: shop, Pod: recommender-5c5b6ccfbc-9h2j9, phase: Running, owner: Deployment/recommender, container: app, state: waiting, reason: CrashLoopBackOff, last reason: OOMKilled, last exit code: 137, restart count: 9",
+      "logs",
+    );
+    await live.claimTask("logs", podTask);
+    await live.addPost("logs", "finding", "Cause: killed\nNot visible: the limit", "reason OOMKilled", podTask);
+    await live.completeTask("logs", podTask);
+    live.close();
+
+    const board = createSqliteBoard(path, { readOnly: true });
+    closers.push(async () => board.close());
+    const server = await startViewServer(board, 0, { context: "minikube", model: "qwen3.5:9b" });
+    closers.push(server.close);
+    return { id, server, port: Number(new URL(server.url).port) };
+  }
+
+  it("shows the proposal, but as one that cannot be approved, and says why", async () => {
+    const { server, port } = await replayed();
+    const reply = await send(port, { method: "GET", path: "/api/pods", headers: { host: `127.0.0.1:${port}` } });
+    const { pods } = reply.json() as unknown as {
+      pods: { proposal?: { state: string; canApprove: boolean; note: string } }[];
+    };
+
+    expect(pods[0]!.proposal).toMatchObject({ state: "ready", canApprove: false });
+    expect(pods[0]!.proposal!.note).toMatch(/read-only|saved run/i);
+    expect(server.token).toBeTruthy();
+  });
+
+  it("refuses to approve, with 409 and a message that says it is read-only, and writes nothing", async () => {
+    const { id, server, port } = await replayed();
+
+    const reply = await approving({ port, token: server.token }, id);
+
+    expect(reply.status).toBe(409);
+    expect(reply.json().error).toMatch(/read-only|saved run/i);
+  });
+
+  it("still checks who is asking first: a wrong token gets 403, not the read-only message", async () => {
+    const { id, port } = await replayed();
+
+    const reply = await approving({ port, token: "wrong" }, id);
+
+    expect(reply.status).toBe(403);
   });
 });

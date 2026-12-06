@@ -1,6 +1,7 @@
 import { InMemoryTransport } from "@modelcontextprotocol/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createMemoryBoard } from "../src/board/memory.ts";
+import { createSqliteBoard } from "../src/board/sqlite.ts";
 import type { Board } from "../src/board/types.ts";
 import { createMcpBoard } from "../src/mcp/board-client.ts";
 import { createBoardServer } from "../src/mcp/board-server.ts";
@@ -10,6 +11,12 @@ const closers: (() => Promise<void>)[] = [];
 
 const implementations: Record<string, () => Promise<Board>> = {
   "memory board": async () => createMemoryBoard(),
+  // the same rules, kept in SQLite (in memory here: the file-per-run tests are in sqlite-board.test.ts)
+  "SQLite board": async () => {
+    const board = createSqliteBoard(":memory:");
+    closers.push(async () => board.close());
+    return board;
+  },
   // the client talking to a real board-mcp server, both in this process
   "MCP board": async () => {
     const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();

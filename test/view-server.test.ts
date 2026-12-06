@@ -435,3 +435,29 @@ describe("startViewServer: an address with a query", () => {
     expect(await response.text()).toContain("<title>");
   });
 });
+
+// The script saves what is known about the run as it goes, so the server can say what it knows right now.
+describe("startViewServer: what the run is now", () => {
+  it("gives the run as it is, with what update() was given", async () => {
+    const server = await start(createMemoryBoard(), { context: "minikube", model: "qwen3.5:9b" });
+
+    server.update({ status: "investigating", agent: "logs", scans: [{ namespace: "shop", pods: 6, unhealthy: 4 }] });
+
+    expect(server.current()).toMatchObject({
+      context: "minikube",
+      model: "qwen3.5:9b",
+      status: "investigating",
+      agent: "logs",
+      scans: [{ namespace: "shop", pods: 6, unhealthy: 4 }],
+    });
+    expect(Date.parse(server.current().startedAt)).not.toBeNaN();
+  });
+
+  it("gives a copy: changing it changes nothing in the server", async () => {
+    const server = await start(createMemoryBoard(), { context: "minikube", model: "qwen3.5:9b" });
+
+    server.current().status = "finished";
+
+    expect(server.current().status).toBe("scanning");
+  });
+});

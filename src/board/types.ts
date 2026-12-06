@@ -19,6 +19,8 @@ export interface Post {
 }
 
 export interface Board {
+  /** True for a board opened from a saved run: it shows what was saved and refuses every change. */
+  readonly readOnly?: boolean;
   listOpenTasks(agent: string): Promise<Task[]>;
   listAllTasks(): Promise<Task[]>;
 

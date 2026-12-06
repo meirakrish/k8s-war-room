@@ -322,3 +322,10 @@ it, but nobody has seen the request.
 
 Start with: "Read CLAUDE.md and docs/STATUS.md, then continue with <the next item in Order of work>." Work on a branch
 from `main`, and open a pull request. CI runs on pull requests.
+
+## SQLite board (branch `sqlite-board`)
+
+- The board is kept in one SQLite file per run in `runs/` (`node:sqlite`, WAL, one file named by start time); `board-mcp` takes the
+  path as its argument. The run's header information is saved in the same file, through a second connection from the script.
+- `--list-runs` and `--replay <file>` need no cluster, model or context. A replayed run opens the file read-only and refuses approvals (409).
+- Not done: a picker for earlier runs on the page (the UI session).

@@ -67,3 +67,22 @@ export function attachProposals(pods: readonly PodView[], statuses: readonly Pro
     return status ? { ...pod, proposal: proposalView(status) } : pod;
   });
 }
+
+/**
+ * For a saved run, shown again: a proposal that was ready to approve cannot be approved, since the board is read-only, and
+ * the note says why. An approved proposal keeps its command, and the others are left as they are.
+ */
+export function lockProposals(pods: readonly PodView[]): PodView[] {
+  return pods.map((pod) =>
+    pod.proposal?.canApprove
+      ? {
+          ...pod,
+          proposal: {
+            ...pod.proposal,
+            canApprove: false,
+            note: "This is a saved run: it is read-only, so it cannot be approved.",
+          },
+        }
+      : pod,
+  );
+}

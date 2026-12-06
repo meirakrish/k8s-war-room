@@ -5,7 +5,7 @@ import { cookieValue, isOwnHost, sameSecret, SESSION_COOKIE, sessionCookie } fro
 import { describeRun, type RunInfo } from "./header.ts";
 import { proposalStatuses } from "../remediation/status.ts";
 import { buildPodViews, summarizeScopes } from "./pods.ts";
-import { attachProposals } from "./proposals.ts";
+import { attachProposals, lockProposals } from "./proposals.ts";
 import http from "node:http";
 import { fileURLToPath } from "node:url";
 import fs from "node:fs/promises";
@@ -20,6 +20,8 @@ export interface ViewServer {
   close(): Promise<void>;
   /** Tells the view about the run: its status, the agent working, what Triage found. What is not given is kept. */
   update(patch: Partial<RunInfo>): void;
+  /** What is known about the run right now, as a copy. The script saves it as the run goes. */
+  current(): RunInfo;
   /**
    * The secret of this run. Approving a proposal needs it, in a header. It is given only in the terminal link, and no page
    * of the server shows it.
@@ -89,10 +91,12 @@ export const startViewServer = async (
           const tasks = await board.listAllTasks();
           const posts = await board.listAllPosts();
           // a proposal is shown on its pod's card, and its command is worked out here, only for an approved one
-          const pods = attachProposals(
+          const attached = attachProposals(
             buildPodViews(tasks, posts, { runningTaskId }),
             proposalStatuses(tasks, posts, run.context),
           );
+          // a saved run, shown again, cannot be approved
+          const pods = board.readOnly ? lockProposals(attached) : attached;
           const scopes = summarizeScopes(
             pods,
             run.scans.map((scan) => scan.namespace),
@@ -137,7 +141,13 @@ export const startViewServer = async (
           server.close(() => done()); // no new connections; `done` runs once the open ones have ended
           server.closeAllConnections(); // end the open ones now, so we do not wait for the browser to hang up
         });
-      return resolve({ url: `http://${addressObj.address}:${addressObj.port}`, close, update, token });
+      return resolve({
+        url: `http://${addressObj.address}:${addressObj.port}`,
+        close,
+        update,
+        token,
+        current: () => structuredClone(run),
+      });
     });
   });
 };
