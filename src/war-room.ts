@@ -219,5 +219,11 @@ for (const { name: agent, systemPrompt, tools: buildTools } of agents) {
 
 update({ status: "finished", agent: undefined, taskId: undefined });
 console.log(`\n${formatBoard(await board.listAllTasks(), await board.listAllPosts())}`);
+// The evaluation starts the script with --exit-when-done: it needs the run to end, not to stay on the page.
+if (process.argv.includes("--exit-when-done")) {
+  await view.close();
+  await board.close();
+  process.exit(0);
+}
 // The view server keeps the script running, so the page stays readable after the agents are done.
 console.log(`\nDone. The board view is still at ${viewLink} . Press Ctrl+C to stop.`);

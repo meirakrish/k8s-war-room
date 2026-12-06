@@ -349,3 +349,15 @@ from `main`, and open a pull request. CI runs on pull requests.
 - `submit_review` takes `checks`; the model cannot approve past them. The proposal has no "current value" field, so that check
   is covered by the current limit and image read from the cluster.
 - A cluster read that fails blocks the proposal (stated in the reasons); a transient kubectl error therefore blocks it for good.
+
+## Evaluation harness (branch `eval-harness`)
+
+- `src/eval/score.ts` (tested): `scoreBoard` takes one run's board and the expectations and gives, per pod, which checks passed:
+  `found`, `investigated` (every task of the pod done), `cause` (a finding's cause has one of the keywords), `proposal` (the
+  expected action and container, or none), `review` (the expected verdict, only when one is given); a healthy pod has
+  `leftAlone`. `summarize` counts over runs, `formatReport` writes the table, `scoreRunFiles` reads saved runs read-only.
+- `src/eval/expectations.ts`: what should happen for each pod of `cluster/` (shop and billing). Cause keywords are guesses for
+  gateway, ledger, payments and notifier: adjust them after the first real runs.
+- `pnpm eval --runs N --context <name>` runs `war-room` N times (with `--no-open --exit-when-done`; each run is saved in
+  `runs/`), then reports. `pnpm eval --score runs/a.db runs/b.db` reports on saved runs.
+- Not done: a real evaluation run (it takes N full runs of the local model); comparing models; chaos runs.

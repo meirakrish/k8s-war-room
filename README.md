@@ -297,6 +297,6 @@ is missing, or if the name does not match the folder.
 
 ## Next
 
-Persistent storage for the board (SQLite) so past incidents and approvals survive a restart, and evaluation runs against
+Persistent storage for the board (SQLite) so past incidents and approvals survive a restart (done), and evaluation runs (`pnpm eval`, see docs/STATUS.md) against
 deliberately broken clusters. The evaluation is also where the web agent's prompt
 gets tuned, on more than one pod.
