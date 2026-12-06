@@ -3,10 +3,10 @@
 // localhost, so the request needs a secret that only this run's terminal link and the page know, it must say it came from
 // the page itself, and it must be JSON, which a plain form on another site cannot send. Approving records the approval on the
 // board. It runs nothing and never sends the command back: the command is shown by /api/pods once the proposal is approved.
-import { timingSafeEqual } from "node:crypto";
 import type http from "node:http";
 import type { Board } from "../board/types.ts";
 import { approvalToPost, proposalStatuses } from "../remediation/status.ts";
+import { sameSecret } from "./session.ts";
 
 const MAX_BODY_BYTES = 1024;
 
@@ -32,13 +32,6 @@ function reply(
   res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store", ...headers });
   res.end(JSON.stringify(body));
 }
-
-const sameSecret = (given: unknown, token: string): boolean => {
-  if (typeof given !== "string") return false;
-  const a = Buffer.from(given);
-  const b = Buffer.from(token);
-  return a.length === b.length && timingSafeEqual(a, b);
-};
 
 /** Reads the body, keeping no more than the limit, and says whether it was over it. */
 function readBody(req: http.IncomingMessage): Promise<{ text: string; tooLarge: boolean }> {

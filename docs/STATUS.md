@@ -98,6 +98,11 @@ summary, written into the Triage task, so a proposal can name the Deployment; th
   the `ready` state, in that order, and it checks who is asking before it reads the body. Approving twice is the same as
   once. The token is 16 random bytes in hex, made when the script starts and printed in the terminal link. The page takes
   it out of the address bar and keeps it in memory only.
+- **A reload does not lose the token.** The first visit with the token sets a session cookie (`src/view/session.ts`,
+  HttpOnly, SameSite=Strict, no Max-Age, for this server's own Host only). A later visit to `/` with the cookie and no token
+  is redirected to `/?token=...`, and the page takes the token out of the address bar again, so the page itself needed no
+  change. The cookie does not approve anything: approving still needs the token in a header. Cookies are per host and not
+  per port, so a cookie from an earlier run is simply wrong for the next one and is ignored.
 - **A bug the tests missed: the terminal link returned 404.** The routes matched `/` exactly, so `/?token=...` was Not Found.
   It showed only in a browser. Every path now ignores a query, with tests.
 - **A task the board calls in progress is not always working.** When an agent got no result, its task stays in progress.
@@ -305,8 +310,10 @@ it, but nobody has seen the request.
 - **The model varies between runs.** One run proves little. Prompt and runbook changes were judged by one or two runs
   for a long time, which is why the evaluation script exists on the list.
 - **Only `qwen3.5:9b` through Ollama has been tried.**
-- **Open the link the terminal prints, with `?token=`.** Approving needs it. The page forgets the token when reloaded, so open
-  the link again. Approving only records the decision in memory: it runs nothing.
+- **The script opens the view in the browser itself, with the `?token=` link** (`src/view/open.ts`: `open` on a Mac,
+  `xdg-open` on Linux, the URL handler on Windows; it opens nothing but the view's own address and never goes through a
+  shell). `--no-open` or `WAR_ROOM_OPEN=0` turns it off. A reload keeps working (a session cookie, see Phase C). A new tab or
+  another browser needs the link in the terminal. Approving only records the decision in memory: it runs nothing.
 - **`BRAVE_API_KEY` lives in `.env`** (untracked), loaded by `--env-file-if-exists=.env` in the `war-room` script. Without it the
   script stops with an error. Each lookup costs one Brave query, and the quoted log line leaves your machine.
 - `.claude/` and `skills-lock.json` are not tracked on purpose.

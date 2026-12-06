@@ -60,9 +60,14 @@ example, is reported and skipped. `LLM_MODEL` and `OLLAMA_HOST` change the model
 
 ### Watching a run
 
-`pnpm war-room` prints the address of a live view, <http://127.0.0.1:5555/?token=...>. **Open that link, not the bare
-address**: the token in it is this run's secret, and approving a proposal needs it. The page takes the token out of the
-address bar as soon as it has it, and keeps it in memory only, so after a reload open the link from the terminal again.
+`pnpm war-room` **opens the live view in your browser** when it starts, and prints the same link,
+<http://127.0.0.1:5555/?token=...>. The token in it is this run's secret, and approving a proposal needs it. The page takes
+the token out of the address bar as soon as it has it, and keeps it in memory only. A session cookie (HttpOnly and
+SameSite=Strict, so neither the page's script nor another site can use it) brings the token back when you reload, so a
+reload keeps working. A new tab, another browser, or the next run needs the link from the terminal.
+
+To not open a browser, pass `--no-open` or set `WAR_ROOM_OPEN=0` (in `.env`, for example). If no browser can be opened, the
+script says so and the link is in the terminal.
 
 - **Cluster panel (top left).** The kubectl context, the model, the Kubernetes version and how many nodes are ready. The
   version and nodes are read from the cluster with two read-only calls, and if one cannot be read, for lack of permission
