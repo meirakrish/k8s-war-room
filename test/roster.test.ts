@@ -39,8 +39,8 @@ const hypothesis = {
 };
 
 describe("createWorkers", () => {
-  it("lists logs and events before web, and the remediator last, so each finds the tasks the others create", () => {
-    expect(workers().map((w) => w.name)).toEqual(["logs", "events", "web", "remediator"]);
+  it("lists logs and events before web, and the remediator and the reviewer last, so each finds the tasks the others create", () => {
+    expect(workers().map((w) => w.name)).toEqual(["logs", "events", "web", "remediator", "reviewer"]);
   });
 
   it("throws when there is no API key, and names the variable", () => {
@@ -239,5 +239,49 @@ describe("the remediator worker", () => {
 
   it("has a system prompt", () => {
     expect(worker("remediator").systemPrompt("").length).toBeGreaterThan(50);
+  });
+});
+
+describe("the reviewer worker", () => {
+  const reviewText = [
+    "Namespace: shop, Pod: recommender-5c5b6ccfbc-9h2j9, owner: Deployment/recommender",
+    "Cause: killed for exceeding its memory limit",
+    "Proposal: Raise the memory limit of recommender",
+  ].join("\n");
+  const verdict = {
+    verdict: "ok",
+    reasons: "The container exists and the new limit is higher.",
+    checked: "get_workload showed app with a 64Mi limit.",
+  };
+
+  it("has get_workload and submit_review, and nothing that can propose, search or change the cluster", async () => {
+    const board = createMemoryBoard();
+    const task = await claimed(board, "reviewer", reviewText);
+
+    expect(names(worker("reviewer").tools({ board, task }))).toEqual(["get_workload", "submit_review"]);
+  });
+
+  it("delivers its verdict as the reviewer, completing this task", async () => {
+    const board = createMemoryBoard();
+    const task = await claimed(board, "reviewer", reviewText);
+    const submit = worker("reviewer")
+      .tools({ board, task })
+      .find((t) => t.name === "submit_review")!;
+
+    await submit.invoke(verdict);
+
+    expect((await board.listAllTasks())[0]).toMatchObject({ id: task.id, status: "closed" });
+    expect(await board.listAllPosts()).toMatchObject([{ author: "reviewer", type: "decision", taskId: task.id }]);
+  });
+
+  it("throws when its task names no Deployment, instead of reviewing something else", async () => {
+    const board = createMemoryBoard();
+    const task = await claimed(board, "reviewer", "Namespace: shop, Pod: p-5d4c8b7f9-aaaaa, owner: DaemonSet/p");
+
+    expect(() => worker("reviewer").tools({ board, task })).toThrow();
+  });
+
+  it("has a system prompt", () => {
+    expect(worker("reviewer").systemPrompt("").length).toBeGreaterThan(50);
   });
 });

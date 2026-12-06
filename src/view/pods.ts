@@ -104,8 +104,9 @@ function stateOf(tasks: readonly PodTaskView[]): PodState {
  */
 export function buildPodViews(tasks: readonly Task[], posts: readonly Post[]): PodView[] {
   const groups = new Map<string, { namespace: string; pod: string; tasks: Task[] }>();
-  // The remediator's tasks carry proposals, not findings. They are left out of a pod's panels until the page shows them.
-  for (const task of tasks.filter((t) => t.forAgent !== "remediator")) {
+  // The remediator's and the reviewer's tasks carry proposals and verdicts, not findings. They are left out of a pod's
+  // panels until the page shows them.
+  for (const task of tasks.filter((t) => t.forAgent !== "remediator" && t.forAgent !== "reviewer")) {
     const { namespace, pod, key } = podOf(task);
     const group = groups.get(key) ?? { namespace, pod, tasks: [] };
     group.tasks.push(task);

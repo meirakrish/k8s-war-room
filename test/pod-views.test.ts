@@ -447,3 +447,25 @@ describe("buildPodViews: the remediator's tasks", () => {
     expect(buildPodViews([fix], [])).toEqual([]);
   });
 });
+
+describe("buildPodViews: the reviewer's tasks", () => {
+  it("leaves them out too, for the same reason as the remediator's", () => {
+    const logs = task({
+      description: crashed("shop", "x-5d4c8b7f9-aaaaa"),
+      forAgent: "logs",
+      status: "closed",
+      claimedBy: "logs",
+    });
+    const review = task({
+      description: "Namespace: shop, Pod: x-5d4c8b7f9-aaaaa, owner: Deployment/x\nProposal: raise it",
+      forAgent: "reviewer",
+      status: "closed",
+      claimedBy: "reviewer",
+    });
+
+    const [view] = buildPodViews([logs, review], [finding(logs.id)]);
+
+    expect(view!.tasks.map((t) => t.agent)).toEqual(["logs"]);
+    expect(buildPodViews([review], [])).toEqual([]);
+  });
+});

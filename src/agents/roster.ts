@@ -1,9 +1,11 @@
 // The model agents, in the order the run gives them their tasks. Logs and events come first, because they are the
 // ones that create lookup tasks, and the web agent must come after them to find those tasks on the board. The
-// remediator comes last: its tasks are made once everything else is known about a pod.
+// remediator comes after them: its tasks are made once everything else is known about a pod. The reviewer is last: its
+// tasks are made once the remediator has delivered a proposal.
 import { submitFindingTool, submitHypothesisTool } from "../board/tools.ts";
 import { eventsTool, podLogsTool, workloadTool } from "../k8s/tools.ts";
 import { proposeFixTool } from "../remediation/tools.ts";
+import { submitReviewTool } from "../remediation/review.ts";
 import type { Skill } from "../skills/loader.ts";
 import { loadSkillTool } from "../skills/tool.ts";
 import { webSearchTool } from "../web/tools.ts";
@@ -12,6 +14,7 @@ import { logsSystemPrompt } from "./logs.ts";
 import { queryFromLookupTask } from "./lookup.ts";
 import { remediationTarget } from "./remediation.ts";
 import { remediatorSystemPrompt } from "./remediator.ts";
+import { reviewerSystemPrompt } from "./reviewer.ts";
 import { webSystemPrompt } from "./web.ts";
 import type { WorkerAgent } from "./workers.ts";
 
@@ -84,6 +87,20 @@ export const createWorkers = (opts: RosterOptions): WorkerAgent[] => {
         return [
           workloadTool({ context: opts.context }),
           proposeFixTool({ board, agent: "remediator", taskId: task.id, target }),
+        ];
+      },
+    },
+    {
+      name: "reviewer",
+      systemPrompt: reviewerSystemPrompt,
+      tools: ({ board, task }) => {
+        const target = remediationTarget(task.description);
+        if (!target) {
+          throw new Error(`Task ${task.id} is for the reviewer but names no Deployment to review a proposal for`);
+        }
+        return [
+          workloadTool({ context: opts.context }),
+          submitReviewTool({ board, agent: "reviewer", taskId: task.id }),
         ];
       },
     },
