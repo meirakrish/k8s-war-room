@@ -69,6 +69,11 @@ export async function handleApprove(
     return reply(res, 403, { error: "Missing or wrong token" });
   }
 
+  // a saved run, shown again, cannot be changed
+  if (board.readOnly) {
+    return reply(res, 409, { error: "This is a saved run: it is read-only, so nothing in it can be approved" });
+  }
+
   if (!/^application\/json\s*(;|$)/i.test(req.headers["content-type"] ?? "")) {
     return reply(res, 415, { error: "Send JSON" });
   }

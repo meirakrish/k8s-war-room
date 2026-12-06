@@ -191,7 +191,10 @@ The board enforces its own rules:
 
 The board is its own program, `board-mcp`, an [MCP](https://modelcontextprotocol.io) server over stdio. The script
 starts it and uses it through the same `Board` interface as the in-memory version, and the same tests run against both.
-It keeps its data in memory, so each run starts empty.
+Each run is saved in its own SQLite file in `runs/`, named by the time it started (`--no-save` or `WAR_ROOM_SAVE=0` keeps it
+in memory instead). The run's header information is stored in the same file. `pnpm war-room --list-runs` lists the saved runs and
+`pnpm war-room --replay runs/<file>.db` shows one again on the same page, read-only: it needs no cluster and no model, and a
+proposal in it cannot be approved.
 
 ## Proposals and approval
 

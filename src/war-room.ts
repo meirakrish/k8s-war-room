@@ -15,14 +15,43 @@ import { describeSkills } from "./skills/describe.ts";
 import { loadSkills } from "./skills/loader.ts";
 import { AIMessage } from "@langchain/core/messages";
 import { startViewServer } from "./view/server.ts";
-import { parseCliArgs } from "./args.ts";
+import { parseCliArgs, parseRunMode } from "./args.ts";
 import { openInBrowser, wantsBrowser } from "./view/open.ts";
+import { createRunBoard, formatRuns, listRuns, saveRunInfo } from "./board/runs.ts";
+import { startReplay } from "./view/replay.ts";
 import { createLookupTask } from "./agents/lookup.ts";
 import { createRemediationTasks } from "./agents/remediation.ts";
 import { createReviewTasks } from "./agents/review.ts";
 import { createWorkers } from "./agents/roster.ts";
 
 const serverPort = 5555;
+// Each run is saved in its own file here, named by the time it started.
+const runsDir = join(import.meta.dirname, "..", "runs");
+
+// Two other things the script can do, and neither needs a cluster, a model or a context.
+const mode = parseRunMode(process.argv);
+if (mode.kind === "list") {
+  console.log(formatRuns(listRuns(runsDir), runsDir));
+  process.exit(0);
+}
+if (mode.kind === "replay") {
+  const replay = await startReplay(mode.file, { port: serverPort }).catch((error: NodeJS.ErrnoException) => {
+    console.error(
+      error.code === "EADDRINUSE"
+        ? `Port ${serverPort} is already in use. Stop the other run with Ctrl+C.`
+        : error.message,
+    );
+    process.exit(1);
+  });
+  const replayLink = `${replay.url}/?token=${replay.token}`;
+  console.log(`Showing ${mode.file}, read-only. Board view:`, replayLink);
+  if (wantsBrowser(process.argv, process.env)) openInBrowser(replayLink);
+  process.once("SIGINT", async () => {
+    await replay.close();
+    process.exit(0);
+  });
+  await new Promise(() => {}); // the view keeps the script running until Ctrl+C
+}
 
 // llm-kit turns thinking off by default. With it off, qwen3.5 sometimes returned an empty reply instead of a tool call.
 const { context, verbose } = parseCliArgs(process.argv, process.env);
@@ -32,13 +61,23 @@ console.log("Model:", llm.model);
 
 const skills = loadSkills(join(import.meta.dirname, "..", "skills"));
 const skillsDesc = describeSkills(skills);
-// The board lives in board-mcp, started here as a child process. It keeps the board in memory, so it ends with this run.
+// The board lives in board-mcp, started here as a child process. It is kept in a file of its own in runs/, named by the
+// time the run started, so the whole run survives and can be shown again with --replay. `--no-save` or WAR_ROOM_SAVE=0 keeps
+// it in memory instead.
+const saving = !process.argv.includes("--no-save") && process.env.WAR_ROOM_SAVE !== "0";
+const run = saving ? createRunBoard(runsDir) : undefined;
+run?.board.close(); // the file is made; board-mcp opens it
 const board = await createMcpBoard(
   new StdioClientTransport({
     command: process.execPath,
-    args: ["--disable-warning=ExperimentalWarning", join(import.meta.dirname, "mcp", "board-main.ts")],
+    args: [
+      "--disable-warning=ExperimentalWarning",
+      join(import.meta.dirname, "mcp", "board-main.ts"),
+      ...(run ? [run.path] : []),
+    ],
   }),
 );
+if (run) console.log("Saving this run to", run.path);
 
 const view = await startViewServer(board, serverPort, { context, model: llm.model }).catch(
   async (error: NodeJS.ErrnoException) => {
@@ -48,6 +87,12 @@ const view = await startViewServer(board, serverPort, { context, model: llm.mode
     process.exit(1);
   },
 );
+// What is known about the run is saved in the same file as it changes, so a saved run can be shown with its header.
+const update = (patch: Parameters<typeof view.update>[0]): void => {
+  view.update(patch);
+  if (run) saveRunInfo(run.path, { ...view.current() });
+};
+update({}); // the context, the model and the start time
 // Approving a proposal needs this run's token, so the link that opens the view carries it.
 const viewLink = `${view.url}/?token=${view.token}`;
 console.log("Board view:", viewLink);
@@ -87,7 +132,7 @@ async function stopBeforeAgents(message: string, exitCode: number): Promise<neve
 }
 
 // The version and the nodes are for the header. Whatever cannot be read is explained there, and the run goes on.
-void getClusterInfo({ context }).then((cluster) => view.update({ cluster }));
+void getClusterInfo({ context }).then((cluster) => update({ cluster }));
 
 // Every namespace that is not a system one is scanned, one after another, onto the same board.
 const namespaces = await listNamespaces({ context }).catch((error: Error) => stopBeforeAgents(error.message, 1));
@@ -107,7 +152,7 @@ for (const { namespace, pods, unhealthy, error } of scans) {
     error ? `  ${namespace}: could not be scanned: ${error}` : `  ${namespace}: ${pods} pods, ${unhealthy} unhealthy`,
   );
 }
-view.update({ scans, status: "investigating" });
+update({ scans, status: "investigating" });
 if (scans.every((scan) => scan.error)) {
   await stopBeforeAgents("Triage could not scan any namespace, so there is nothing to investigate.", 1);
 }
@@ -134,7 +179,7 @@ for (const { name: agent, systemPrompt, tools: buildTools } of agents) {
     if (!claimRes) {
       continue;
     }
-    view.update({ agent, taskId: task.id });
+    update({ agent, taskId: task.id });
 
     const system = systemPrompt(skillsDesc);
     const tools = buildTools({ board, task });
@@ -168,11 +213,11 @@ for (const { name: agent, systemPrompt, tools: buildTools } of agents) {
         console.log(`agent[${agent}] finished task ${task.id}, so lookup task ${lookupTaskId} is waiting for web`);
       }
     }
-    view.update({ taskId: undefined });
+    update({ taskId: undefined });
   }
 }
 
-view.update({ status: "finished", agent: undefined, taskId: undefined });
+update({ status: "finished", agent: undefined, taskId: undefined });
 console.log(`\n${formatBoard(await board.listAllTasks(), await board.listAllPosts())}`);
 // The view server keeps the script running, so the page stays readable after the agents are done.
 console.log(`\nDone. The board view is still at ${viewLink} . Press Ctrl+C to stop.`);

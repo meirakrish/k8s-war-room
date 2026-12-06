@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseCliArgs } from "../src/args.ts";
+import { parseCliArgs, parseRunMode } from "../src/args.ts";
 
 describe("parseCliArgs", () => {
   it("takes the context from --context", () => {
@@ -70,5 +70,40 @@ describe("parseCliArgs: the default context from KUBE_CONTEXT", () => {
 
   it("takes a context named like the old placeholder, as any other name", () => {
     expect(parseCliArgs(["--context", "noContextValue"]).context).toBe("noContextValue");
+  });
+});
+
+// A run is live (the default), or the script only shows a saved run (--replay <file>), or only lists the saved runs
+// (--list-runs). The last two need no cluster, no model and no context.
+describe("parseRunMode", () => {
+  it("is live when nothing asks for another mode", () => {
+    expect(parseRunMode([])).toEqual({ kind: "live" });
+    expect(parseRunMode(["--context", "minikube", "--verbose", "--no-open"])).toEqual({ kind: "live" });
+  });
+
+  it("is a replay of a file with --replay", () => {
+    expect(parseRunMode(["--replay", "runs/2026-12-06T14-18-12-345Z.db"])).toEqual({
+      kind: "replay",
+      file: "runs/2026-12-06T14-18-12-345Z.db",
+    });
+  });
+
+  it("takes the file wherever --replay is among the other flags", () => {
+    expect(parseRunMode(["--no-open", "--replay", "a.db", "--verbose"])).toEqual({ kind: "replay", file: "a.db" });
+  });
+
+  it.each([["--replay"], ["--replay", "--no-open"], ["--replay", "--list-runs"]])(
+    "throws for %j: --replay needs a file",
+    (...args) => {
+      expect(() => parseRunMode(args)).toThrow(/replay/);
+    },
+  );
+
+  it("is a list of the saved runs with --list-runs", () => {
+    expect(parseRunMode(["--list-runs"])).toEqual({ kind: "list" });
+  });
+
+  it("throws when asked to do both, since they are two different things", () => {
+    expect(() => parseRunMode(["--list-runs", "--replay", "a.db"])).toThrow(/one/i);
   });
 });

@@ -1,6 +1,5 @@
+import { quickId } from "./ids.ts";
 import type { Board, Task, Post, PostType } from "./types.ts";
-
-const quickId = (): string => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}`;
 
 export const createMemoryBoard = (): Board => {
   const tasks: Record<string, Task> = {};

@@ -49,3 +49,23 @@ export const parseCliArgs = (
     verbose: isVerbose,
   };
 };
+
+/** What the script is asked to do: run the team (the default), show a saved run again, or list the saved runs. */
+export type RunMode = { kind: "live" } | { kind: "replay"; file: string } | { kind: "list" };
+
+/**
+ * `--replay <file>` shows a saved run, and `--list-runs` lists the saved ones. Neither needs a cluster, a model or a context.
+ * Asking for both is an error, and so is `--replay` with no file.
+ */
+export const parseRunMode = (args: string[]): RunMode => {
+  const at = args.indexOf("--replay");
+  const file = at === -1 ? undefined : args[at + 1];
+  if (at !== -1 && (file === undefined || file.startsWith("--"))) {
+    throw new Error("--replay needs a file: pnpm war-room --replay runs/<file>.db");
+  }
+  if (file !== undefined && args.includes("--list-runs")) {
+    throw new Error("Choose one: --replay <file> or --list-runs");
+  }
+  if (file !== undefined) return { kind: "replay", file };
+  return args.includes("--list-runs") ? { kind: "list" } : { kind: "live" };
+};
