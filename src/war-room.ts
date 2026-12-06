@@ -47,7 +47,9 @@ const view = await startViewServer(board, serverPort, { context, model: llm.mode
     process.exit(1);
   },
 );
-console.log("Board view:", view.url);
+// Approving a proposal needs this run's token, so the link that opens the view carries it.
+const viewLink = `${view.url}/?token=${view.token}`;
+console.log("Board view:", viewLink);
 
 // Registered before the agents start, so Ctrl+C cleans up at any moment.
 process.once("SIGINT", async () => {
@@ -168,4 +170,4 @@ for (const { name: agent, systemPrompt, tools: buildTools } of agents) {
 view.update({ status: "finished", agent: undefined, taskId: undefined });
 console.log(`\n${formatBoard(await board.listAllTasks(), await board.listAllPosts())}`);
 // The view server keeps the script running, so the page stays readable after the agents are done.
-console.log(`\nDone. The board view is still at ${view.url} . Press Ctrl+C to stop.`);
+console.log(`\nDone. The board view is still at ${viewLink} . Press Ctrl+C to stop.`);

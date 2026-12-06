@@ -1,4 +1,6 @@
 import type { Board } from "../board/types.ts";
+import { randomBytes } from "node:crypto";
+import { handleApprove } from "./approve.ts";
 import { describeRun, type RunInfo } from "./header.ts";
 import { buildPodViews, summarizeScopes } from "./pods.ts";
 import http from "node:http";
@@ -15,6 +17,11 @@ export interface ViewServer {
   close(): Promise<void>;
   /** Tells the view about the run: its status, the agent working, what Triage found. What is not given is kept. */
   update(patch: Partial<RunInfo>): void;
+  /**
+   * The secret of this run. Approving a proposal needs it, in a header. It is given only in the terminal link, and no page
+   * of the server shows it.
+   */
+  token: string;
 }
 
 /** `info` is what is known when the run starts: the cluster context and the model. */
@@ -28,9 +35,14 @@ export const startViewServer = async (
     run = { ...run, ...patch };
   };
 
+  const token = randomBytes(16).toString("hex");
+  let listeningPort = port;
+
   return new Promise((resolve, reject) => {
     const server = http.createServer(async (req, res) => {
-      if (req.url === "/" && req.method === "GET") {
+      if ((req.url ?? "").split("?")[0] === "/api/approve") {
+        await handleApprove(req, res, { board, token, port: () => listeningPort, context: () => run.context });
+      } else if (req.url === "/" && req.method === "GET") {
         try {
           const filePath = path.join(__dirname, "index.html");
           const html = await fs.readFile(filePath, "utf8");
@@ -94,12 +106,13 @@ export const startViewServer = async (
         return reject("Server failed to start");
       }
 
+      listeningPort = addressObj.port;
       const close = () =>
         new Promise<void>((done) => {
           server.close(() => done()); // no new connections; `done` runs once the open ones have ended
           server.closeAllConnections(); // end the open ones now, so we do not wait for the browser to hang up
         });
-      return resolve({ url: `http://${addressObj.address}:${addressObj.port}`, close, update });
+      return resolve({ url: `http://${addressObj.address}:${addressObj.port}`, close, update, token });
     });
   });
 };

@@ -9,6 +9,9 @@ const MAX_PART = 500;
 const MAX_CONTEXT = 2000;
 const PROPOSAL_TASK = /^Proposal task: (\S+)$/m;
 
+/** The proposal task a review task is about, from the line that names it. */
+export const proposalTaskOf = (description: string): string | undefined => PROPOSAL_TASK.exec(description)?.[1];
+
 /** What the change sets, in words. The reviewer judges this, so it is not written as a command. */
 function describeChange(change: Proposal["change"]): string {
   switch (change.action) {
@@ -30,7 +33,7 @@ export async function createReviewTasks(board: Board): Promise<string[]> {
   const tasks = await board.listAllTasks();
   const posts = await board.listAllPosts();
   const asked = new Set(
-    tasks.filter((task) => task.forAgent === "reviewer").map((task) => PROPOSAL_TASK.exec(task.description)?.[1]),
+    tasks.filter((task) => task.forAgent === "reviewer").map((task) => proposalTaskOf(task.description)),
   );
 
   const created: string[] = [];
