@@ -204,6 +204,12 @@ export const workloadNameSchema = z
 
 export const workloadToolSchema = z.object({ namespace: namespaceSchema, deployment: workloadNameSchema });
 
+/** One Deployment, summarized. The tool and the Reviewer's code checks both read it this way. */
+export async function readWorkload(namespace: string, deployment: string, opts: { context: string }) {
+  const jsonStr: string = await kubectl(["get", "deployment", deployment, "-n", namespace, "-o", "json"], opts);
+  return summarizeWorkload(JSON.parse(jsonStr));
+}
+
 /**
  * The `get_workload` tool: what the Remediator reads before it proposes a change. It runs `kubectl get deployment` and
  * returns each container's name, image and memory request and limit, and never an environment variable.
@@ -211,8 +217,7 @@ export const workloadToolSchema = z.object({ namespace: namespaceSchema, deploym
 export const workloadTool = (_opts: { context: string }): StructuredToolInterface =>
   tool(
     async ({ namespace, deployment }: { namespace: string; deployment: string }) => {
-      const jsonStr: string = await kubectl(["get", "deployment", deployment, "-n", namespace, "-o", "json"], _opts);
-      return JSON.stringify(summarizeWorkload(JSON.parse(jsonStr)));
+      return JSON.stringify(await readWorkload(namespace, deployment, _opts));
     },
     {
       name: "get_workload",

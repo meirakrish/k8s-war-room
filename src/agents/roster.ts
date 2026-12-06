@@ -3,9 +3,10 @@
 // remediator comes after them: its tasks are made once everything else is known about a pod. The reviewer is last: its
 // tasks are made once the remediator has delivered a proposal.
 import { submitFindingTool, submitHypothesisTool } from "../board/tools.ts";
-import { eventsTool, podLogsTool, workloadTool } from "../k8s/tools.ts";
+import { eventsTool, podLogsTool, readWorkload, workloadTool } from "../k8s/tools.ts";
 import { proposeFixTool } from "../remediation/tools.ts";
 import { submitReviewTool } from "../remediation/review.ts";
+import { proposalChecker } from "../remediation/checks.ts";
 import type { Skill } from "../skills/loader.ts";
 import { loadSkillTool } from "../skills/tool.ts";
 import { webSearchTool } from "../web/tools.ts";
@@ -100,7 +101,16 @@ export const createWorkers = (opts: RosterOptions): WorkerAgent[] => {
         }
         return [
           workloadTool({ context: opts.context }),
-          submitReviewTool({ board, agent: "reviewer", taskId: task.id }),
+          submitReviewTool({
+            board,
+            agent: "reviewer",
+            taskId: task.id,
+            checks: proposalChecker({
+              board,
+              taskId: task.id,
+              getWorkload: (namespace, name) => readWorkload(namespace, name, opts),
+            }),
+          }),
         ];
       },
     },
