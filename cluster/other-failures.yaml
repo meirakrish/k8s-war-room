@@ -1,0 +1,71 @@
+# Three more ways a pod fails, for the runbook skills probe-failure, unschedulable and missing-config. Each is told apart
+# from the other broken pods by where its evidence is: probes and scheduling show in the events, not in the logs.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: search # liveness probe fails: the kubelet kills a healthy-looking process (exit 137, but not OOMKilled)
+  namespace: shop
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: search }
+  template:
+    metadata:
+      labels: { app: search }
+    spec:
+      containers:
+        - name: app
+          image: nginx:1.27-alpine
+          livenessProbe:
+            httpGet: { path: /healthz, port: 8081 } # nginx listens on 80, so nothing answers here
+            initialDelaySeconds: 3
+            periodSeconds: 5
+            failureThreshold: 1
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: analytics # Pending: it asks for more memory than any node has
+  namespace: shop
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: analytics }
+  template:
+    metadata:
+      labels: { app: analytics }
+    spec:
+      containers:
+        - name: app
+          image: nginx:1.27-alpine
+          resources:
+            requests: { memory: 512Gi }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: reports # CreateContainerConfigError: it reads a key from a ConfigMap that has no such key
+  namespace: shop
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: reports }
+  template:
+    metadata:
+      labels: { app: reports }
+    spec:
+      containers:
+        - name: app
+          image: nginx:1.27-alpine
+          env:
+            - name: REPORT_BUCKET
+              valueFrom:
+                configMapKeyRef: { name: reports-config, key: bucket }
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: reports-config # exists, but has no `bucket` key
+  namespace: shop
+data:
+  region: eu-west-1
