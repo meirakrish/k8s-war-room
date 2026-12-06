@@ -2,8 +2,13 @@
 // so this groups them, reads the facts out of the text, and gives the page plain fields. The page only draws them, as
 // text, so this can be tested without a browser.
 import type { Post, Task, TaskStatus } from "../board/types.ts";
+import type { ProposalView } from "./proposals.ts";
 
-export type PodState = "waiting" | "working" | "done";
+/**
+ * `stalled` is a task an agent claimed and then gave up on: the board says inProgress, but nobody is working on it, and
+ * it has no result.
+ */
+export type PodState = "waiting" | "working" | "stalled" | "done";
 
 export interface PodTaskView {
   id: string;
@@ -11,7 +16,11 @@ export interface PodTaskView {
   agent: string;
   status: PodState;
   /** `pending` until the task is done and has something to read. */
-  kind: "finding" | "hypothesis" | "pending";
+  /**
+   * `proposal` and `review` are a delivered proposal and a delivered verdict. They have no panel of their own: the pod's
+   * proposal is drawn for them. `pending` is a task with nothing to read yet, or none left behind.
+   */
+  kind: "finding" | "hypothesis" | "proposal" | "review" | "pending";
   // a finding
   cause?: string;
   notVisible?: string;
@@ -26,6 +35,8 @@ export interface PodTaskView {
 export interface PodView {
   namespace: string;
   pod: string;
+  /** What the pod belongs to, for example a Deployment. Left out when its task does not say. */
+  owner?: { kind: string; name: string };
   /** What the pod shows now, for example CrashLoopBackOff. Left out when its task does not say. */
   reason?: string;
   /** Why its last run ended, for example OOMKilled. */
@@ -36,6 +47,8 @@ export interface PodView {
   /** Triage, which is always done, then one step for each task. */
   steps: { label: string; status: PodState }[];
   tasks: PodTaskView[];
+  /** The Remediator's proposal for this pod and where it stands. Left out when there is none. */
+  proposal?: ProposalView;
 }
 
 // Triage writes "Namespace: shop, Pod: <name>, phase: ..." and a lookup task starts the same way. Neither a namespace
@@ -43,7 +56,24 @@ export interface PodView {
 const NAMESPACE = /Namespace: ([^,\s]+)/;
 const POD = /Pod: ([^,\s]+)/;
 
-const STATE: Record<TaskStatus, PodState> = { open: "waiting", inProgress: "working", closed: "done" };
+/**
+ * Only one agent runs at a time, so a task the board calls inProgress is being worked on only if it is the task the run
+ * is on. Any other one was given up on.
+ */
+const stateOfTask = (task: Task, runningTaskId: string | undefined): PodState =>
+  task.status === "closed"
+    ? "done"
+    : task.status === "open"
+      ? "waiting"
+      : task.id === runningTaskId
+        ? "working"
+        : "stalled";
+
+/** The owner Triage wrote, as `owner: Deployment/recommender`. */
+function ownerFrom(text: string): { kind: string; name: string } | undefined {
+  const match = /, owner: ([A-Za-z]+)\/([^,\s]+)/.exec(text);
+  return match?.[1] && match[2] ? { kind: match[1], name: match[2] } : undefined;
+}
 
 const capture = (pattern: RegExp, text: string): string | undefined => pattern.exec(text)?.[1]?.trim();
 const number = (text: string | undefined): number | undefined => (text === undefined ? undefined : Number(text));
@@ -64,11 +94,20 @@ function twoParts(text: string, first: string, second: string): [string, string]
   return match ? [match[1] ?? "", match[2] ?? ""] : [text, ""];
 }
 
-function taskView(task: Task, posts: readonly Post[]): PodTaskView {
-  const status = STATE[task.status];
+function taskView(task: Task, posts: readonly Post[], runningTaskId: string | undefined): PodTaskView {
+  const status = stateOfTask(task, runningTaskId);
   const base = { id: task.id, agent: task.forAgent, status };
   if (status !== "done") {
     return { ...base, kind: "pending" };
+  }
+
+  // the remediator's and the reviewer's results are decisions. The engineer's approval is a decision on the remediator's task
+  // too, so any decision on one of their tasks means it delivered.
+  if (
+    (task.forAgent === "remediator" || task.forAgent === "reviewer") &&
+    posts.some((p) => p.taskId === task.id && p.type === "decision")
+  ) {
+    return { ...base, kind: task.forAgent === "remediator" ? "proposal" : "review" };
   }
 
   const result = posts.findLast((p) => p.taskId === task.id && (p.type === "finding" || p.type === "hypothesis"));
@@ -86,6 +125,7 @@ function taskView(task: Task, posts: readonly Post[]): PodTaskView {
 
 function stateOf(tasks: readonly PodTaskView[]): PodState {
   if (tasks.some((t) => t.status === "working")) return "working";
+  if (tasks.some((t) => t.status === "stalled")) return "stalled";
   if (tasks.some((t) => t.status === "waiting")) return "waiting";
   return "done";
 }
@@ -94,7 +134,11 @@ function stateOf(tasks: readonly PodTaskView[]): PodState {
  * One view for each pod, in the order the pods first appear on the board. A pod is its namespace and its name
  * together. Its facts come from the task Triage wrote, not from a lookup task, which says only where the pod is.
  */
-export function buildPodViews(tasks: readonly Task[], posts: readonly Post[]): PodView[] {
+export function buildPodViews(
+  tasks: readonly Task[],
+  posts: readonly Post[],
+  options: { runningTaskId?: string | undefined } = {},
+): PodView[] {
   const groups = new Map<string, { namespace: string; pod: string; tasks: Task[] }>();
   for (const task of tasks) {
     const { namespace, pod, key } = podOf(task);
@@ -104,8 +148,9 @@ export function buildPodViews(tasks: readonly Task[], posts: readonly Post[]): P
   }
 
   return [...groups.values()].map(({ namespace, pod, tasks: own }) => {
-    const source = (own.find((t) => t.forAgent !== "web") ?? own[0])!.description;
-    const views = own.map((task) => taskView(task, posts));
+    // the pod's facts are in the task Triage wrote, not in a lookup, a remediation or a review task
+    const source = (own.find((t) => t.forAgent === "logs" || t.forAgent === "events") ?? own[0])!.description;
+    const views = own.map((task) => taskView(task, posts, options.runningTaskId));
     const state = stateOf(views);
 
     return {
@@ -116,6 +161,7 @@ export function buildPodViews(tasks: readonly Task[], posts: readonly Post[]): P
         lastReason: capture(/last reason: ([^,]+)/, source),
         exitCode: number(capture(/last exit code: (\d+)/, source) ?? capture(/(?:^|, )exit code: (\d+)/, source)),
         restarts: number(capture(/restart count: (\d+)/, source)),
+        owner: ownerFrom(source),
       }),
       state,
       steps: [
@@ -145,7 +191,7 @@ export interface ScopeSummary {
   lookups: number;
   restarts: number;
   /** For the filter buttons: how many of the scope's pods are in each state. */
-  counts: { all: number; waiting: number; working: number; done: number };
+  counts: { all: number; waiting: number; working: number; stalled: number; done: number };
   /** What the sidebar says: `no issues`, `N open` or `all done`. */
   badge: string;
   tone: "ok" | "bad";
@@ -165,7 +211,13 @@ function summarizeScope(key: string, label: string, pods: readonly PodView[]): S
     tasksDone: tasks.filter((task) => task.status === "done").length,
     lookups: tasks.filter((task) => task.agent === "web").length,
     restarts: pods.reduce((sum, pod) => sum + (pod.restarts ?? 0), 0),
-    counts: { all: pods.length, waiting: count("waiting"), working: count("working"), done: count("done") },
+    counts: {
+      all: pods.length,
+      waiting: count("waiting"),
+      working: count("working"),
+      stalled: count("stalled"),
+      done: count("done"),
+    },
     badge: pods.length === 0 ? "no issues" : open > 0 ? `${open} open` : "all done",
     tone: open > 0 ? "bad" : "ok",
   };

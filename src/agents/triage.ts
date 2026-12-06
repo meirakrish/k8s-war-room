@@ -50,7 +50,9 @@ export async function triage(board: Board, namespace: string, pods: readonly Pod
         : broken.map((c) => [facts(c), c.message && `message: "${c.message}"`].filter(Boolean).join(", "));
     const details = known.join("; ") || "no container status yet";
 
-    const description = `${where}, phase: ${pod.phase}, ${details}`;
+    // The Remediator needs a Deployment to name, so the owner is written into the task, after the phase.
+    const owner = pod.owner ? `, owner: ${pod.owner.kind}/${pod.owner.name}` : "";
+    const description = `${where}, phase: ${pod.phase}${owner}, ${details}`;
     const forAgent: WorkerName = ran.length > 0 ? "logs" : "events";
     await board.addTask("triage", truncateMiddle(description, MAX_TEXT), forAgent);
   }

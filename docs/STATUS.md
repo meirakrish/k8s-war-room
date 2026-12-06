@@ -14,30 +14,126 @@ How we work is in [CLAUDE.md](../CLAUDE.md). How to run it is in the [README](..
 Triage (code) ──tasks──▶ board (board-mcp) ◀──findings── Logs, Events (models)
                               │  ▲
         lookup tasks (code) ──┘  └── hypotheses ── Web (model, Brave Search)
+                              │  ▲
+  remediation, review tasks ──┘  └── proposals ── Remediator, verdicts ── Reviewer (models)
                               │
-                              └──▶ live view in the browser (http://127.0.0.1:5555)
+                              └──▶ live view in the browser (http://127.0.0.1:5555/?token=...)
+                                    approve ──▶ an engineer decision on the board, then the command
 ```
 
-| Done                                                                                          | Not done                                               |
-| --------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| Cluster tools: `list_pods`, `pod_logs`, `get_events` (read-only, input checked)               | Remediator, Reviewer, approval gate (Phase C)          |
-| Skills: loader, `load_skill`, runbooks `oomkilled`, `image-pull-error`, `crashloop-app-error` | Board in SQLite (postponed, see decisions)             |
-| Board: tasks and posts, in memory, served by `board-mcp` over stdio                           | Evaluation and chaos runs (Phase D, deliberately last) |
-| Agents: Triage (code), Logs, Events, with `submit_finding` and one retry                      | Tuning the web agent's prompt (see the web agent)      |
-| Live view: cluster panel, namespace picker, one card for each pod (see below)                 |                                                        |
-| Scan of every non-system namespace onto one board (`listNamespaces`, `scanNamespaces`)        |                                                        |
-| Web agent: lookup tasks made by code, a fixed-query Brave search, `submit_hypothesis`         |                                                        |
+| Done                                                                                          | Not done                                                           |
+| --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| Cluster tools: `list_pods`, `pod_logs`, `get_events` (read-only, input checked)               | Board in SQLite (postponed, see decisions)                         |
+| Skills: loader, `load_skill`, runbooks `oomkilled`, `image-pull-error`, `crashloop-app-error` | Evaluation and chaos runs (Phase D, deliberately last)             |
+| Board: tasks and posts, in memory, served by `board-mcp` over stdio                           | Tuning the web agent's prompt (see the web agent)                  |
+| Agents: Triage (code), Logs, Events, with `submit_finding` and one retry                      | Applying an approved fix from the project (deliberately not built) |
+| Live view: cluster panel, namespace picker, one card for each pod (see below)                 |                                                                    |
+| Scan of every non-system namespace onto one board (`listNamespaces`, `scanNamespaces`)        |                                                                    |
+| Web agent: lookup tasks made by code, a fixed-query Brave search, `submit_hypothesis`         |                                                                    |
+| Phase C: Remediator, Reviewer, the approval endpoint and the proposal panel (see below)       |                                                                    |
 
-518 tests, none of which needs a cluster, a model or a network. CI runs typecheck, format check and tests on Node 22 and 24.
+1023 tests, none of which needs a cluster, a model or a network. CI runs typecheck, format check and tests on Node 22 and 24.
 
 ## Order of work
 
-1. **Phase C**: Remediator and Reviewer, with an approval button on the live view. The first question is what a fix may
-   change in the cluster, since it is the first thing that would write to it.
-2. **SQLite** for the board, when something has to survive a restart (the approval gate, or viewing past incidents).
-3. **Phase D, last**: an evaluation script that runs the team several times and counts, per pod, whether the task closed
-   with the right cause; then chaos runs with new kinds of breakage. All prompts and runbooks were tuned on the same three
-   pods, so this is where we find out how general they are.
+1. **SQLite** for the board, when something has to survive a restart. Approvals are now the strongest reason: an approval
+   lives in memory and is gone when the script stops.
+2. **Phase D, last**: an evaluation script that runs the team several times and counts, per pod, whether the task closed
+   with the right cause, and whether the proposals are right; then chaos runs with new kinds of breakage. All prompts and
+   runbooks were tuned on the same few pods, so this is where we find out how general they are.
+
+## Phase C: proposals and approval (built, run once end to end)
+
+The goal is a proposed fix that nothing applies until a person approves it. What was decided:
+
+- **This project never changes the cluster.** The writer stays out: `kubectl.ts` stays read-only and nothing is added to
+  it. A fix is a proposal, and approving it shows the `kubectl` command for the engineer to copy and run.
+- **A model never types a command.** The Remediator fills in a structured proposal: the namespace, the Deployment, a
+  summary, the reason, the risk, and one change from a short list (set an image, set a memory limit, or `manual` for
+  anything that needs a person to decide, such as a value nobody can invent). Every field is checked against a strict
+  pattern, and code builds the command from them. The context in the command is quoted for a shell if it needs it.
+- **A proposal is posts on the board, as decisions.** The board's `decision` post type was unused until now. The Remediator
+  posts the proposal, the Reviewer posts its verdict, and the page posts the approval as the author `engineer`. A model
+  cannot post as `engineer`, because an agent's name is fixed by code when its tools are made. The page works out the
+  proposal's state from the posts.
+- **The Reviewer can block.** It is a second model that reads the proposal and the evidence and says `ok` or `block`, with
+  reasons. A blocked proposal cannot be approved: the server refuses it, not only the page, and the page shows the
+  reasons. The engineer can still make the change by hand with `kubectl`, outside the project.
+- **Approval is a button on the page, with a token for each run.** The page has only ever read. A localhost page can be
+  called by any website open in the same browser, so the approval request needs a secret that only this run knows: it is
+  generated when the script starts and printed in the terminal link. The server also checks the request's `Host` and
+  `Origin` headers.
+- **The command is hidden until approval.** That is friction, not security: the board is local, and anyone who can reach it
+  can read the post.
+
+### What was built, and what changed on the way
+
+Built in this order, tests first: the proposal and its command (`src/remediation/proposal.ts`); the pod's owner in the pod
+summary, written into the Triage task, so a proposal can name the Deployment; the Remediator (`get_workload`,
+`propose_fix`, `createRemediationTasks`); the Reviewer (`submit_review`, `createReviewTasks`); `proposalStatuses`
+(`src/remediation/status.ts`) and `POST /api/approve` (`src/view/approve.ts`); the proposal panel on the page.
+
+- **The owner comes from the pod alone.** A Deployment owns a pod through a ReplicaSet named `<deployment>-<hash>`, and the
+  pod has the hash as its `pod-template-hash` label, so the Deployment is the ReplicaSet's name without the hash. Where
+  that does not hold, the owner stays a ReplicaSet, and nothing is guessed. Proposals exist only for Deployment-owned pods.
+- **Flat tool fields, because a small model could not do the nested form.** The first `propose_fix` took a nested
+  `change` object. In the first real run the remediator never delivered: it sent `change` as a string, and repeated the same
+  call until it ran out of steps (`max iterations reached`), twice for each of six tasks. The tool now takes `action`,
+  `container`, `memory` and `image`, builds the change itself, and says what is missing or does not belong. An empty field
+  counts as not given. The remediator then delivered in two steps. A failed run prints no transcript, so the way to see
+  this was to replay one task by hand and print every step.
+- **A proposal's summary is the change, not the problem.** The first proposals said "the container was OOMKilled", which is
+  the reason. The prompt now asks for "Raise the memory limit of recommender from 64Mi to 256Mi".
+- **A manual proposal is not reviewed and cannot be approved.** It has no command, so there is nothing to block or run.
+- **No verdict, no approval.** A proposal the reviewer gave no verdict for cannot be approved. Safe, but if the reviewer
+  gets no result the engineer must work the command out by hand, since it is hidden.
+- **A proposal is a card's own panel, not a task panel.** The remediator's and the reviewer's tasks are left out of a pod's
+  task panels. The page shows the proposal, worked out by `proposalStatuses`, once for the pod.
+- **Where proposals are worked out.** `proposalStatuses` reads the board and gives each proposal one of `awaiting_review`,
+  `blocked`, `ready`, `approved` or `manual`, and the command only for `approved`. The command is never stored on the
+  board: it is worked out when `/api/pods` is asked for it. A review task names its proposal with a line
+  `Proposal task: <id>`, which is how a verdict is matched to it.
+- **The approval request is the one that changes anything.** It needs the token in the `x-approval-token` header, the
+  server's own `Host` and `Origin`, a JSON body of exactly `{"proposalTask": "<id>"}` of at most 1 KB, and a proposal in
+  the `ready` state, in that order, and it checks who is asking before it reads the body. Approving twice is the same as
+  once. The token is 16 random bytes in hex, made when the script starts and printed in the terminal link. The page takes
+  it out of the address bar and keeps it in memory only.
+- **A bug the tests missed: the terminal link returned 404.** The routes matched `/` exactly, so `/?token=...` was Not Found.
+  It showed only in a browser. Every path now ignores a query, with tests.
+- **A task the board calls in progress is not always working.** When an agent got no result, its task stays in progress.
+  The page showed it as working next to the agent that was really working. The server now knows which task the run is on,
+  and any other in-progress task, or all of them once the run has finished, is shown as "no result".
+
+### After the first full run: two changes
+
+Both came from questions about that run (why one agent at a time, why slow, why the remediator was not a task).
+
+- **The remediator's and the reviewer's tasks count on the page.** They had been left out of a pod's tasks, so the tile said
+  "9 / 9 done" while the remediator was still working, and a remediator or reviewer task that got no result was invisible.
+  `buildPodViews` now includes them: they are steps in the pipeline, they count in a pod's tasks and in the scopes, they can
+  be waiting, working, done or stalled, and a pod is not done until they are. A delivered proposal or verdict has the kind
+  `proposal` or `review` and gets **no panel** (the pod's proposal panel is for it), while one that has not delivered, or
+  got no result, is drawn as a pending panel like any other task. The pod's facts are read from the Logs or Events task.
+- **The remediator is asked only when a command could fix the pod.** Only a memory limit and an image can become a command, and
+  the pod's facts say whether either fits: a memory kill (`OOMKilled`, or exit code 137), or an image problem
+  (`ImagePullBackOff`, `ErrImagePull`, `InvalidImageName`). Any other cause is an application error, and no command fixes
+  it, so code makes no task. In the sample that took the remediator from 6 runs to 2, and it would not have made the
+  `gateway` proposal that the reviewer had to block. The cost: `ledger`, `checkout` and `notifier` no longer get a `manual`
+  proposal, so those cards have no proposal panel.
+
+**Speed, in short.** One agent works at a time (`war-room.ts` loops agent by agent, task by task). Almost all the time is the
+local model: thinking is on (`think: true`, which we needed), each run is 2 to 4 calls that re-send the whole conversation,
+and a task with no result is tried twice. Independent tasks could run together, but one Ollama model shares one GPU and the
+page assumes a single running task (`runningTaskId`), so that needs the page to track a set first. Not done.
+
+**First full run (minikube, `shop` and `billing`):** no task was left without a result. The remediator proposed a memory limit
+of 256Mi for `recommender` and an image fix for `payments`, and the reviewer said `ok` to both. For `gateway` it proposed
+the image `nginx:1.27-alpine`, which the Deployment already uses, and the reviewer **blocked** it, quoting the workload. For
+`ledger`, `notifier` and `checkout` it chose `manual`. The approve click itself was not made in that run.
+
+**Limits and open points:** only a memory limit and an image can become a command, so most causes end as manual advice. The
+reviewer is the same small model as the remediator. Nothing checks the proposed value (256Mi is a guess), and an approval is
+only recorded in memory, so it is lost when the script stops (SQLite is first in the order of work).
 
 ## Scanning the cluster and the live view
 
@@ -160,39 +256,44 @@ it, but nobody has seen the request.
 
 ## Decisions and why
 
-| Decision                                                                                 | Why                                                                                                                                                                                                       |
-| ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| No agent framework; the loop is hand-written                                             | the project is for learning and for the portfolio                                                                                                                                                         |
-| **Triage is code, not a model**                                                          | a model gave tasks to healthy pods and made up an exit code (`0` for a pod that never ran). Which pods are unhealthy, and which have logs, are facts in the pod summary. Models are for reading evidence. |
-| Agents are data (`WorkerAgent`: name, prompt, tools built per task) served by one loop   | adding an agent is one entry, and a missing field is a type error. Tools are built for each task, so the task id is fixed in them.                                                                        |
-| A model finishes a task with `submit_finding`, which also completes the task             | "a post exists" proved nothing. The tool's fields (cause, evidence, not visible) must all be present.                                                                                                     |
-| A task without a result stays `inProgress` and gets one more try                         | no silent "done"                                                                                                                                                                                          |
-| The model never supplies its own agent name or task id                                   | fixed by code when the tool is created, so a model cannot post as someone else                                                                                                                            |
-| **Thinking is on** for the model (`think: true` in `war-room.ts`)                        | `llm-kit` turns it off by default, and `qwen3.5:9b` then returned an empty reply instead of a tool call on some tasks. Reproduced directly against Ollama.                                                |
-| `pod_logs` falls back to the current log when the previous one is gone                   | when a container has just terminated, the previous run's log is already deleted and the error is in the current one                                                                                       |
-| The board is its own program (`board-mcp`), used through the `Board` interface           | the same tests run against the memory board and the MCP board                                                                                                                                             |
-| stdio transport for `board-mcp`                                                          | one script holds all agents, so one child process is enough. HTTP when something else must connect.                                                                                                       |
-| SQLite postponed                                                                         | nothing needs the board to outlive a run yet. `Board` is the interface to implement; keep Postgres possible later.                                                                                        |
-| The view server is a function taking a `Board` (`startViewServer`)                       | it can move into a standalone program later without a rewrite                                                                                                                                             |
-| The web agent runs after Logs and Events, and its tasks are made by code, not by a model | the loop gives each agent its open tasks in order, so the lookup tasks the first two create are waiting when it starts. Code decides because a model would say it understood every error.                 |
-| One board for every namespace, system namespaces (`kube-*`) skipped, no namespace flag   | one page shows the whole cluster, and every choice the user could make about which namespaces is a way to run the wrong scan. `kube-` is a prefix Kubernetes reserves.                                    |
-| Kubernetes access goes through one function (`kubectl.ts`)                               | allowlist `get`, `logs`, `describe`, `events`; no shell; the context is always given                                                                                                                      |
+| Decision                                                                                         | Why                                                                                                                                                                                                       |
+| ------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| No agent framework; the loop is hand-written                                                     | the project is for learning and for the portfolio                                                                                                                                                         |
+| **Triage is code, not a model**                                                                  | a model gave tasks to healthy pods and made up an exit code (`0` for a pod that never ran). Which pods are unhealthy, and which have logs, are facts in the pod summary. Models are for reading evidence. |
+| Agents are data (`WorkerAgent`: name, prompt, tools built per task) served by one loop           | adding an agent is one entry, and a missing field is a type error. Tools are built for each task, so the task id is fixed in them.                                                                        |
+| A model finishes a task with `submit_finding`, which also completes the task                     | "a post exists" proved nothing. The tool's fields (cause, evidence, not visible) must all be present.                                                                                                     |
+| A task without a result stays `inProgress` and gets one more try                                 | no silent "done"                                                                                                                                                                                          |
+| The model never supplies its own agent name or task id                                           | fixed by code when the tool is created, so a model cannot post as someone else                                                                                                                            |
+| **Thinking is on** for the model (`think: true` in `war-room.ts`)                                | `llm-kit` turns it off by default, and `qwen3.5:9b` then returned an empty reply instead of a tool call on some tasks. Reproduced directly against Ollama.                                                |
+| `pod_logs` falls back to the current log when the previous one is gone                           | when a container has just terminated, the previous run's log is already deleted and the error is in the current one                                                                                       |
+| The board is its own program (`board-mcp`), used through the `Board` interface                   | the same tests run against the memory board and the MCP board                                                                                                                                             |
+| stdio transport for `board-mcp`                                                                  | one script holds all agents, so one child process is enough. HTTP when something else must connect.                                                                                                       |
+| SQLite postponed                                                                                 | nothing needs the board to outlive a run yet. `Board` is the interface to implement; keep Postgres possible later.                                                                                        |
+| The view server is a function taking a `Board` (`startViewServer`)                               | it can move into a standalone program later without a rewrite                                                                                                                                             |
+| The web agent runs after Logs and Events, and its tasks are made by code, not by a model         | the loop gives each agent its open tasks in order, so the lookup tasks the first two create are waiting when it starts. Code decides because a model would say it understood every error.                 |
+| The project never changes the cluster: a proposal, a review, an approval, then a command to copy | `kubectl.ts` stays read-only, so no code path can write. The engineer decides and runs it, and the gate is a person.                                                                                      |
+| A model fills in fields, code writes the command                                                 | a model that can type a command can type a delete. Each field is checked against a strict pattern.                                                                                                        |
+| Flat fields for `propose_fix`, not a nested change                                               | a 9B model sent the nested object as a string and never delivered. Flat fields are easy for it, and code builds the change.                                                                               |
+| Approval needs a per-run token, a Host and an Origin check, JSON and a ready proposal            | a page on localhost can be called by any website open in the same browser. The request that changes something must prove it comes from this page.                                                         |
+| One board for every namespace, system namespaces (`kube-*`) skipped, no namespace flag           | one page shows the whole cluster, and every choice the user could make about which namespaces is a way to run the wrong scan. `kube-` is a prefix Kubernetes reserves.                                    |
+| Kubernetes access goes through one function (`kubectl.ts`)                                       | allowlist `get`, `logs`, `describe`, `events`; no shell; the context is always given                                                                                                                      |
 
 ## Where things are
 
-| Path                     | What                                                                                                                                                 |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/war-room.ts`        | the `pnpm war-room` script: starts the board and the view, runs Triage, then each model agent                                                        |
-| `src/args.ts`            | parses `--context` (required) and `--verbose` for both scripts                                                                                       |
-| `src/investigate.ts`     | the older single-agent version, kept for comparison (`pnpm investigate`)                                                                             |
-| `src/agents/`            | the loop, Triage (code), `scan.ts` (Triage for each namespace), the Logs, Events and Web prompts, `roster.ts` (the workers), lookup tasks, the retry |
-| `src/web/`               | `braveSearch`, the `web_search` tool, and `lookupQuery` (when to search, and for what)                                                               |
-| `src/board/`             | the `Board` interface, the memory board, the tools given to models, the terminal view                                                                |
-| `src/mcp/`               | `board-server.ts` (tools), `board-main.ts` (the process), `board-client.ts` (a `Board` over MCP)                                                     |
-| `src/k8s/`               | `kubectl` wrapper, the three cluster tools, `namespaces.ts` (which to scan) and `cluster.ts` (version and nodes)                                     |
-| `src/skills/`, `skills/` | the loader and `load_skill`; one folder per runbook                                                                                                  |
-| `src/view/`              | the live view: `server.ts`, `header.ts` (the cluster and run words), `pods.ts` (a card for each pod, and the namespaces) and `index.html`            |
-| `cluster/`               | the manifests: `healthy.yaml` and `broken.yaml` (shop), `billing.yaml` (a second namespace)                                                          |
+| Path                     | What                                                                                                                                                                                                                                                                           |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `src/war-room.ts`        | the `pnpm war-room` script: starts the board and the view, runs Triage, then each model agent                                                                                                                                                                                  |
+| `src/args.ts`            | parses `--context` (required) and `--verbose` for both scripts                                                                                                                                                                                                                 |
+| `src/investigate.ts`     | the older single-agent version, kept for comparison (`pnpm investigate`)                                                                                                                                                                                                       |
+| `src/agents/`            | the loop, Triage (code), `scan.ts` (Triage for each namespace), the worker prompts (`logs.ts`, `events.ts`, `web.ts`, `remediator.ts`, `reviewer.ts`), `roster.ts` (the workers and their tools), the tasks code makes (`lookup.ts`, `remediation.ts`, `review.ts`), the retry |
+| `src/remediation/`       | `proposal.ts` (a proposal, its checks and its command), `tools.ts` (`propose_fix`), `review.ts` (`submit_review`, the verdict), `status.ts` (where a proposal stands, and the approval)                                                                                        |
+| `src/web/`               | `braveSearch`, the `web_search` tool, and `lookupQuery` (when to search, and for what)                                                                                                                                                                                         |
+| `src/board/`             | the `Board` interface, the memory board, the tools given to models, the terminal view                                                                                                                                                                                          |
+| `src/mcp/`               | `board-server.ts` (tools), `board-main.ts` (the process), `board-client.ts` (a `Board` over MCP)                                                                                                                                                                               |
+| `src/k8s/`               | `kubectl` wrapper, the three cluster tools, `namespaces.ts` (which to scan) and `cluster.ts` (version and nodes)                                                                                                                                                               |
+| `src/skills/`, `skills/` | the loader and `load_skill`; one folder per runbook                                                                                                                                                                                                                            |
+| `src/view/`              | the live view: `server.ts`, `approve.ts` (the approval request and its checks), `header.ts` (the cluster and run words), `pods.ts` (a card for each pod, and the namespaces), `proposals.ts` (a pod's proposal as the page draws it) and `index.html`                          |
+| `cluster/`               | the manifests: `healthy.yaml` and `broken.yaml` (shop), `billing.yaml` (a second namespace)                                                                                                                                                                                    |
 
 ## Things that are easy to trip over
 
@@ -204,6 +305,8 @@ it, but nobody has seen the request.
 - **The model varies between runs.** One run proves little. Prompt and runbook changes were judged by one or two runs
   for a long time, which is why the evaluation script exists on the list.
 - **Only `qwen3.5:9b` through Ollama has been tried.**
+- **Open the link the terminal prints, with `?token=`.** Approving needs it. The page forgets the token when reloaded, so open
+  the link again. Approving only records the decision in memory: it runs nothing.
 - **`BRAVE_API_KEY` lives in `.env`** (untracked), loaded by `--env-file-if-exists=.env` in the `war-room` script. Without it the
   script stops with an error. Each lookup costs one Brave query, and the quoted log line leaves your machine.
 - `.claude/` and `skills-lock.json` are not tracked on purpose.

@@ -17,9 +17,11 @@ const pod = (namespace: string, name: string, tasks: PodTaskView[], restarts?: n
   ...(restarts !== undefined && { restarts }),
   state: tasks.some((t) => t.status === "working")
     ? "working"
-    : tasks.some((t) => t.status === "waiting")
-      ? "waiting"
-      : "done",
+    : tasks.some((t) => t.status === "stalled")
+      ? "stalled"
+      : tasks.some((t) => t.status === "waiting")
+        ? "waiting"
+        : "done",
   steps: [{ label: "Triage", status: "done" }],
   tasks,
 });
@@ -91,9 +93,9 @@ describe("summarizeScopes: the numbers", () => {
   });
 
   it("counts the pods in each state, for the filter buttons, and all of them as all", () => {
-    expect(scope("all").counts).toEqual({ all: 4, waiting: 1, working: 1, done: 2 });
-    expect(scope("billing").counts).toEqual({ all: 2, waiting: 0, working: 1, done: 1 });
-    expect(scope("default").counts).toEqual({ all: 0, waiting: 0, working: 0, done: 0 });
+    expect(scope("all").counts).toEqual({ all: 4, waiting: 1, working: 1, stalled: 0, done: 2 });
+    expect(scope("billing").counts).toEqual({ all: 2, waiting: 0, working: 1, stalled: 0, done: 1 });
+    expect(scope("default").counts).toEqual({ all: 0, waiting: 0, working: 0, stalled: 0, done: 0 });
   });
 
   it("counts the pods that are not done as open", () => {
@@ -139,5 +141,45 @@ describe("summarizeScopes", () => {
     const copy = structuredClone(pods);
     summarizeScopes(pods, ["shop"]);
     expect(pods).toEqual(copy);
+  });
+});
+
+describe("summarizeScopes: pods that got no result", () => {
+  const scopes = summarizeScopes(
+    [
+      pod("shop", "a-5d4c8b7f9-aaaaa", [done()]),
+      pod("shop", "b-5d4c8b7f9-bbbbb", [task("logs", "stalled")]),
+      pod("billing", "c-5d4c8b7f9-ccccc", [done("logs"), task("web", "stalled")]),
+    ],
+    ["billing", "shop"],
+  );
+  const scope = (key: string) => scopes.find((s) => s.key === key)!;
+
+  it("counts them on their own, for the filter button", () => {
+    expect(scope("all").counts).toEqual({ all: 3, waiting: 0, working: 0, stalled: 2, done: 1 });
+    expect(scope("shop").counts).toEqual({ all: 2, waiting: 0, working: 0, stalled: 1, done: 1 });
+  });
+
+  it("counts them as open: they are not done, and the badge says so", () => {
+    expect(scope("billing")).toMatchObject({ open: 1, badge: "1 open", tone: "bad" });
+    expect(scope("all")).toMatchObject({ open: 2 });
+  });
+
+  it("does not count a task that got no result as finished", () => {
+    expect(scope("billing")).toMatchObject({ tasks: 2, tasksDone: 1 });
+  });
+});
+
+describe("summarizeScopes: the remediator's and the reviewer's tasks", () => {
+  it("counts them like any other task, done or not", () => {
+    const pods = [pod("shop", "a-5d4c8b7f9-aaaaa", [done("logs"), done("remediator"), task("reviewer", "waiting")])];
+
+    expect(summarizeScopes(pods, ["shop"])[0]).toMatchObject({ tasks: 3, tasksDone: 2 });
+  });
+
+  it("counts a pod whose remediator got no result as stalled", () => {
+    const pods = [pod("shop", "a-5d4c8b7f9-aaaaa", [done("logs"), task("remediator", "stalled")])];
+
+    expect(summarizeScopes(pods, ["shop"])[0]!.counts).toMatchObject({ stalled: 1, done: 0 });
   });
 });

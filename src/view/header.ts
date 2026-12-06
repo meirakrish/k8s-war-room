@@ -15,6 +15,8 @@ export interface RunInfo {
   status: RunStatus;
   /** The agent working right now, while the status is `investigating`. */
   agent?: string | undefined;
+  /** The task being worked on right now. A task the board calls inProgress that is not this one got no result. */
+  taskId?: string | undefined;
   /** One entry for each namespace Triage went through, in order. Empty until the scan is done. */
   scans: NamespaceScan[];
   /** The cluster's version and nodes. Absent until the cluster has been asked. */

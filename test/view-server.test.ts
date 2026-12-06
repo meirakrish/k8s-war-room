@@ -337,3 +337,101 @@ describe("startViewServer: the cluster in /api/run", () => {
     expect(run).toMatchObject({ context: "staging", status: "scanning" });
   });
 });
+
+// Only one agent runs at a time. A task that is inProgress is working only if it is the one the run is on.
+describe("startViewServer: a task that got no result", () => {
+  const triageText = (pod: string) =>
+    `Namespace: shop, Pod: ${pod}, phase: Running, container: app, state: waiting, reason: CrashLoopBackOff, last reason: Error, last exit code: 1, restart count: 4`;
+
+  async function withTwoClaimedTasks() {
+    const server = await start();
+    const first = await server.board.addTask("triage", triageText("a-5d4c8b7f9-aaaaa"), "logs");
+    await server.board.claimTask("logs", first);
+    const second = await server.board.addTask("triage", triageText("b-5d4c8b7f9-bbbbb"), "logs");
+    await server.board.claimTask("logs", second);
+    return { server, first, second };
+  }
+  const statuses = async (server: Awaited<ReturnType<typeof start>>) => {
+    const body = (await (await fetch(server.at("/api/pods"))).json()) as {
+      pods: { pod: string; state: string; tasks: { status: string }[] }[];
+      scopes: { key: string; counts: Record<string, number> }[];
+    };
+    return { states: body.pods.map((p) => p.tasks[0]!.status), body };
+  };
+
+  it("shows the task the run is on as working, and the other as stalled", async () => {
+    const { server, second } = await withTwoClaimedTasks();
+
+    server.update({ status: "investigating", agent: "logs", taskId: second });
+
+    expect((await statuses(server)).states).toEqual(["stalled", "working"]);
+  });
+
+  it("shows both as stalled when the run is on no task", async () => {
+    const { server } = await withTwoClaimedTasks();
+
+    server.update({ status: "investigating", agent: "logs" });
+
+    expect((await statuses(server)).states).toEqual(["stalled", "stalled"]);
+  });
+
+  it("shows both as stalled once the run has finished, even if it still names a task", async () => {
+    const { server, second } = await withTwoClaimedTasks();
+
+    server.update({ status: "finished", taskId: second });
+
+    expect((await statuses(server)).states).toEqual(["stalled", "stalled"]);
+  });
+
+  it("follows the run from one task to the next", async () => {
+    const { server, first, second } = await withTwoClaimedTasks();
+
+    server.update({ status: "investigating", taskId: first });
+    expect((await statuses(server)).states).toEqual(["working", "stalled"]);
+
+    server.update({ taskId: second });
+    expect((await statuses(server)).states).toEqual(["stalled", "working"]);
+  });
+
+  it("counts the stalled pods in the scopes, for the filter", async () => {
+    const { server, second } = await withTwoClaimedTasks();
+
+    server.update({ status: "investigating", taskId: second });
+
+    const { body } = await statuses(server);
+    expect(body.scopes.find((s) => s.key === "all")!.counts).toMatchObject({ working: 1, stalled: 1 });
+  });
+});
+
+// The link the terminal prints is http://127.0.0.1:5555/?token=..., so the page must be served at / with a query on it.
+describe("startViewServer: an address with a query", () => {
+  it("serves the page at / when the address has a query, as the terminal link does", async () => {
+    const { at } = await start();
+
+    const response = await fetch(at("/?token=abc123"));
+
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain("<title>k8s war room</title>");
+  });
+
+  it.each(["/api/board", "/api/pods", "/api/run"])("ignores a query on %s", async (path) => {
+    const { at } = await start();
+
+    expect((await fetch(at(`${path}?x=1`))).status).toBe(200);
+  });
+
+  it("still answers 404 for a path that is not one of its own, with or without a query", async () => {
+    const { at } = await start();
+
+    expect((await fetch(at("/nope?token=abc"))).status).toBe(404);
+    expect((await fetch(at("/api/board/extra?x=1"))).status).toBe(404);
+  });
+
+  it("does not take a query for part of the path: /?/api/board is the page, not the board", async () => {
+    const { at } = await start();
+
+    const response = await fetch(at("/?/api/board"));
+
+    expect(await response.text()).toContain("<title>");
+  });
+});

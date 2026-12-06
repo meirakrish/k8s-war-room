@@ -17,6 +17,8 @@ import { AIMessage } from "@langchain/core/messages";
 import { startViewServer } from "./view/server.ts";
 import { parseCliArgs } from "./args.ts";
 import { createLookupTask } from "./agents/lookup.ts";
+import { createRemediationTasks } from "./agents/remediation.ts";
+import { createReviewTasks } from "./agents/review.ts";
 import { createWorkers } from "./agents/roster.ts";
 
 const serverPort = 5555;
@@ -45,7 +47,9 @@ const view = await startViewServer(board, serverPort, { context, model: llm.mode
     process.exit(1);
   },
 );
-console.log("Board view:", view.url);
+// Approving a proposal needs this run's token, so the link that opens the view carries it.
+const viewLink = `${view.url}/?token=${view.token}`;
+console.log("Board view:", viewLink);
 
 // Registered before the agents start, so Ctrl+C cleans up at any moment.
 process.once("SIGINT", async () => {
@@ -108,12 +112,24 @@ if (scans.every((scan) => scan.error)) {
 const agents = createWorkers({ context, skills, apiKey: process.env.BRAVE_API_KEY ?? "" });
 
 for (const { name: agent, systemPrompt, tools: buildTools } of agents) {
+  // The remediator and the reviewer come last. Their tasks are made when their turn comes: the remediator's once everything
+  // else is known about a pod, the reviewer's once there is a proposal.
+  if (agent === "remediator") {
+    for (const id of await createRemediationTasks(board)) {
+      console.log(`remediation task ${id} is waiting for the remediator`);
+    }
+  }
+  if (agent === "reviewer") {
+    for (const id of await createReviewTasks(board)) {
+      console.log(`review task ${id} is waiting for the reviewer`);
+    }
+  }
   for (const task of await board.listOpenTasks(agent)) {
     const claimRes: boolean = await board.claimTask(agent, task.id);
     if (!claimRes) {
       continue;
     }
-    view.update({ agent });
+    view.update({ agent, taskId: task.id });
 
     const system = systemPrompt(skillsDesc);
     const tools = buildTools({ board, task });
@@ -147,10 +163,11 @@ for (const { name: agent, systemPrompt, tools: buildTools } of agents) {
         console.log(`agent[${agent}] finished task ${task.id}, so lookup task ${lookupTaskId} is waiting for web`);
       }
     }
+    view.update({ taskId: undefined });
   }
 }
 
-view.update({ status: "finished", agent: undefined });
+view.update({ status: "finished", agent: undefined, taskId: undefined });
 console.log(`\n${formatBoard(await board.listAllTasks(), await board.listAllPosts())}`);
 // The view server keeps the script running, so the page stays readable after the agents are done.
-console.log(`\nDone. The board view is still at ${view.url} . Press Ctrl+C to stop.`);
+console.log(`\nDone. The board view is still at ${viewLink} . Press Ctrl+C to stop.`);

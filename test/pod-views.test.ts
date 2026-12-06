@@ -191,7 +191,7 @@ describe("buildPodViews: a pod's tasks", () => {
       }),
     ];
 
-    const views = buildPodViews(tasks, [finding(tasks[2]!.id)]);
+    const views = buildPodViews(tasks, [finding(tasks[2]!.id)], { runningTaskId: tasks[1]!.id });
 
     expect(views.map((v) => v.tasks[0]!.status)).toEqual(["waiting", "working", "done"]);
   });
@@ -274,7 +274,7 @@ describe("buildPodViews: a pod's tasks", () => {
       claimedBy: "logs",
     });
 
-    const [view] = buildPodViews([logs], []);
+    const [view] = buildPodViews([logs], [], { runningTaskId: logs.id });
 
     expect(view!.tasks[0]).toMatchObject({ kind: "pending", status: "working" });
     expect(view!.tasks[0]!.cause).toBeUndefined();
@@ -331,7 +331,9 @@ describe("buildPodViews: the pod's state and steps", () => {
     });
     const waiting = task({ description: lookupText("shop", "x-5d4c8b7f9-aaaaa"), forAgent: "web", status: "open" });
 
-    expect(buildPodViews([logs, web, waiting], [finding(logs.id)])[0]!.state).toBe("working");
+    expect(buildPodViews([logs, web, waiting], [finding(logs.id)], { runningTaskId: web.id })[0]!.state).toBe(
+      "working",
+    );
   });
 
   it("is waiting when a task is waiting and none is being worked on", () => {
@@ -390,5 +392,272 @@ describe("buildPodViews", () => {
     const [view] = buildPodViews([logs], [post]);
 
     expect(view!.tasks[0]!.cause).toBe("<img src=x onerror=alert(1)>");
+  });
+});
+
+describe("buildPodViews: the owner", () => {
+  it("reads the owner Triage wrote, as a kind and a name", () => {
+    const description = triageText(
+      "shop",
+      "recommender-5c5b6ccfbc-9h2j9",
+      "owner: Deployment/recommender, reason: CrashLoopBackOff, restart count: 3",
+    );
+    const [view] = buildPodViews([task({ description, forAgent: "logs" })], []);
+
+    expect(view!.owner).toEqual({ kind: "Deployment", name: "recommender" });
+  });
+
+  it("leaves the owner out when the task does not say", () => {
+    const [view] = buildPodViews([task({ description: crashed("shop", "x-5d4c8b7f9-aaaaa"), forAgent: "logs" })], []);
+    expect(view!.owner).toBeUndefined();
+  });
+
+  it("does not take the owner for the reason, or the reason for the owner", () => {
+    const description = `Namespace: shop, Pod: p-5d4c8b7f9-aaaaa, phase: Running, owner: Deployment/p, container: app, state: waiting, reason: CrashLoopBackOff, restart count: 2`;
+    const [view] = buildPodViews([task({ description, forAgent: "logs" })], []);
+
+    expect(view).toMatchObject({ reason: "CrashLoopBackOff", restarts: 2, owner: { kind: "Deployment", name: "p" } });
+  });
+});
+
+// The remediator's and the reviewer's tasks are tasks like the others: they count toward a pod's tasks and steps, they can be
+// waiting, working, done or stalled, and a stuck one must show. The page gives them no panel of their own, since a delivered
+// proposal and a delivered verdict are drawn as the pod's proposal, so their kind says that.
+describe("buildPodViews: the remediator's and the reviewer's tasks", () => {
+  const header = (pod: string) => `Namespace: shop, Pod: ${pod}, owner: Deployment/x`;
+  const logsDone = (pod = "x-5d4c8b7f9-aaaaa") =>
+    task({ description: crashed("shop", pod), forAgent: "logs", status: "closed", claimedBy: "logs" });
+  const fix = (status: Task["status"], pod = "x-5d4c8b7f9-aaaaa") =>
+    task({
+      description: `${header(pod)}\nCause: c\nEvidence: e`,
+      forAgent: "remediator",
+      status,
+      ...(status !== "open" && { claimedBy: "remediator" }),
+    });
+  const review = (status: Task["status"], pod = "x-5d4c8b7f9-aaaaa") =>
+    task({
+      description: `${header(pod)}\nProposal: raise it`,
+      forAgent: "reviewer",
+      status,
+      ...(status !== "open" && { claimedBy: "reviewer" }),
+    });
+  const proposalPost = (taskId: string, author = "remediator"): Post => ({
+    taskId,
+    author,
+    type: "decision",
+    text: "Proposal: raise it\nWhy: x\nRisk: y",
+    evidence: "{}",
+  });
+
+  it("counts them among a pod's tasks and steps, after the investigation", () => {
+    const logs = logsDone();
+    const remediation = fix("closed");
+    const verdict = review("closed");
+
+    const [view] = buildPodViews(
+      [logs, remediation, verdict],
+      [finding(logs.id), proposalPost(remediation.id), proposalPost(verdict.id, "reviewer")],
+    );
+
+    expect(view!.tasks.map((t) => t.agent)).toEqual(["logs", "remediator", "reviewer"]);
+    expect(view!.steps.map((s) => s.label)).toEqual(["Triage", "logs", "remediator", "reviewer"]);
+  });
+
+  it("makes the pod waiting while its remediator task is, even though the investigation is done", () => {
+    const logs = logsDone();
+    const [view] = buildPodViews([logs, fix("open")], [finding(logs.id)]);
+
+    expect(view!.tasks[1]).toMatchObject({ agent: "remediator", status: "waiting", kind: "pending" });
+    expect(view!.state).toBe("waiting");
+  });
+
+  it("makes the pod working while the run is on its remediator task", () => {
+    const logs = logsDone();
+    const remediation = fix("inProgress");
+
+    const [view] = buildPodViews([logs, remediation], [finding(logs.id)], { runningTaskId: remediation.id });
+
+    expect(view!.tasks[1]).toMatchObject({ status: "working", kind: "pending" });
+    expect(view!.state).toBe("working");
+  });
+
+  it("shows a remediator task that got no result as stalled, and the pod with it", () => {
+    const logs = logsDone();
+
+    const [view] = buildPodViews([logs, fix("inProgress")], [finding(logs.id)]);
+
+    expect(view!.tasks[1]).toMatchObject({ agent: "remediator", status: "stalled", kind: "pending" });
+    expect(view!.state).toBe("stalled");
+  });
+
+  it("does the same for a reviewer task that got no result", () => {
+    const logs = logsDone();
+    const remediation = fix("closed");
+
+    const [view] = buildPodViews(
+      [logs, remediation, review("inProgress")],
+      [finding(logs.id), proposalPost(remediation.id)],
+    );
+
+    expect(view!.tasks[2]).toMatchObject({ agent: "reviewer", status: "stalled", kind: "pending" });
+    expect(view!.state).toBe("stalled");
+  });
+
+  it("is done only when the remediator and the reviewer are done too", () => {
+    const logs = logsDone();
+    const remediation = fix("closed");
+
+    expect(
+      buildPodViews([logs, remediation, review("open")], [finding(logs.id), proposalPost(remediation.id)])[0]!.state,
+    ).toBe("waiting");
+    expect(
+      buildPodViews([logs, remediation, review("closed")], [finding(logs.id), proposalPost(remediation.id)])[0]!.state,
+    ).toBe("done");
+  });
+
+  it("calls a delivered proposal a proposal, and a delivered verdict a review, not a finding", () => {
+    const logs = logsDone();
+    const remediation = fix("closed");
+    const verdict = review("closed");
+
+    const [view] = buildPodViews(
+      [logs, remediation, verdict],
+      [finding(logs.id), proposalPost(remediation.id), proposalPost(verdict.id, "reviewer")],
+    );
+
+    expect(view!.tasks[1]).toMatchObject({ kind: "proposal", status: "done" });
+    expect(view!.tasks[2]).toMatchObject({ kind: "review", status: "done" });
+    expect(view!.tasks[1]).not.toHaveProperty("cause");
+  });
+
+  it("still calls it a proposal after the engineer has approved it: the approval is a post on the same task", () => {
+    const logs = logsDone();
+    const remediation = fix("closed");
+
+    const [view] = buildPodViews(
+      [logs, remediation],
+      [finding(logs.id), proposalPost(remediation.id), proposalPost(remediation.id, "engineer")],
+    );
+
+    expect(view!.tasks[1]).toMatchObject({ kind: "proposal" });
+  });
+
+  it("keeps a closed task that left nothing behind as pending: there is nothing to draw", () => {
+    const logs = logsDone();
+    const [view] = buildPodViews([logs, fix("closed")], [finding(logs.id)]);
+
+    expect(view!.tasks[1]).toMatchObject({ kind: "pending", status: "done" });
+  });
+
+  it("takes the facts of the pod from the investigation, not from the remediator's task", () => {
+    const logs = logsDone();
+    const [view] = buildPodViews([fix("open"), logs], [finding(logs.id)]);
+
+    // the Triage text says no owner, and the remediator's header says Deployment/x: the pod's facts are the Triage ones
+    expect(view).toMatchObject({ reason: "CrashLoopBackOff", restarts: 4 });
+    expect(view!.owner).toBeUndefined();
+  });
+
+  it("still shows a remediator task whose pod has no other task, so nothing on the board is hidden", () => {
+    const views = buildPodViews([fix("open", "y-5d4c8b7f9-bbbbb")], []);
+
+    expect(views).toHaveLength(1);
+    expect(views[0]).toMatchObject({ pod: "y-5d4c8b7f9-bbbbb", state: "waiting" });
+  });
+
+  it("keeps the two pods of the same name in two namespaces apart, whoever the task is for", () => {
+    const blue = task({
+      description: "Namespace: blue, Pod: w-5d4c8b7f9-aaaaa, owner: Deployment/w",
+      forAgent: "remediator",
+    });
+    const green = task({
+      description: "Namespace: green, Pod: w-5d4c8b7f9-aaaaa, owner: Deployment/w",
+      forAgent: "remediator",
+    });
+
+    expect(buildPodViews([blue, green], []).map((v) => v.namespace)).toEqual(["blue", "green"]);
+  });
+});
+
+// A task the board calls inProgress was claimed by an agent. Only one agent runs at a time, so it is being worked on only
+// if it is the task the run is on. Any other inProgress task was given up on: the agent got no result, and nobody is
+// working on it. The page says that, instead of calling it working.
+describe("buildPodViews: a task that got no result", () => {
+  const claimedLogs = (pod = "x-5d4c8b7f9-aaaaa") =>
+    task({ description: crashed("shop", pod), forAgent: "logs", status: "inProgress", claimedBy: "logs" });
+
+  it("is working when it is the task the run is on", () => {
+    const logs = claimedLogs();
+    expect(buildPodViews([logs], [], { runningTaskId: logs.id })[0]!.tasks[0]!.status).toBe("working");
+  });
+
+  it("is stalled when the run is on another task", () => {
+    const stuck = claimedLogs("a-5d4c8b7f9-aaaaa");
+    const current = claimedLogs("b-5d4c8b7f9-bbbbb");
+
+    const views = buildPodViews([stuck, current], [], { runningTaskId: current.id });
+
+    expect(views.map((v) => v.tasks[0]!.status)).toEqual(["stalled", "working"]);
+  });
+
+  it("is stalled when the run is on no task at all, such as between two tasks or when it has finished", () => {
+    const logs = claimedLogs();
+    expect(buildPodViews([logs], [])[0]!.tasks[0]!.status).toBe("stalled");
+    expect(buildPodViews([logs], [], { runningTaskId: undefined })[0]!.tasks[0]!.status).toBe("stalled");
+  });
+
+  it("is stalled when the running task is one that does not exist", () => {
+    expect(buildPodViews([claimedLogs()], [], { runningTaskId: "nope" })[0]!.tasks[0]!.status).toBe("stalled");
+  });
+
+  it("stays a pending task with nothing to read, and the pod is stalled", () => {
+    const [view] = buildPodViews([claimedLogs()], []);
+
+    expect(view!.tasks[0]).toMatchObject({ kind: "pending", status: "stalled" });
+    expect(view!.state).toBe("stalled");
+  });
+
+  it("does not change a task that is open or closed, whatever the run is on", () => {
+    const open = task({ description: crashed("shop", "o-5d4c8b7f9-ooooo"), forAgent: "logs", status: "open" });
+    const closed = task({
+      description: crashed("shop", "c-5d4c8b7f9-ccccc"),
+      forAgent: "logs",
+      status: "closed",
+      claimedBy: "logs",
+    });
+
+    const views = buildPodViews([open, closed], [finding(closed.id)], { runningTaskId: "something-else" });
+
+    expect(views.map((v) => v.tasks[0]!.status)).toEqual(["waiting", "done"]);
+  });
+
+  it("makes the pod working while one of its tasks is, even if another got no result", () => {
+    const stuck = claimedLogs();
+    const web = task({
+      description: lookupText("shop", "x-5d4c8b7f9-aaaaa"),
+      forAgent: "web",
+      status: "inProgress",
+      claimedBy: "web",
+    });
+
+    const [view] = buildPodViews([stuck, web], [], { runningTaskId: web.id });
+
+    expect(view!.tasks.map((t) => t.status)).toEqual(["stalled", "working"]);
+    expect(view!.state).toBe("working");
+  });
+
+  it("makes the pod stalled, not waiting, when a task got no result and another is only waiting", () => {
+    const stuck = claimedLogs();
+    const waiting = task({ description: lookupText("shop", "x-5d4c8b7f9-aaaaa"), forAgent: "web", status: "open" });
+
+    expect(buildPodViews([stuck, waiting], [])[0]!.state).toBe("stalled");
+  });
+
+  it("shows the stalled task in the pod's steps", () => {
+    const [view] = buildPodViews([claimedLogs()], []);
+    expect(view!.steps).toEqual([
+      { label: "Triage", status: "done" },
+      { label: "logs", status: "stalled" },
+    ]);
   });
 });

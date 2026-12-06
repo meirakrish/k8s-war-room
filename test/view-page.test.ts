@@ -27,6 +27,22 @@ describe("the page (src/view/index.html)", () => {
     expect(page).toMatch(/unverified/i);
   });
 
+  it("calls a task that got no result by that name, with a filter of its own, and not working", () => {
+    expect(page).toMatch(/no result/i);
+    expect(page).toMatch(/stalled/);
+    expect(page).toMatch(/\.pill\.stalled/);
+  });
+
+  it("names the remediator and the reviewer, in a card's steps and when one of them has not delivered", () => {
+    expect(page).toContain("Remediator");
+    expect(page).toContain("Reviewer");
+  });
+
+  it("draws no task panel for a delivered proposal or a delivered verdict: the proposal panel is for them", () => {
+    expect(page).toMatch(/"proposal"/);
+    expect(page).toMatch(/"review"/);
+  });
+
   it("opens a source link without sharing the page, in a new tab", () => {
     expect(page).toContain("noopener noreferrer");
   });
@@ -38,5 +54,66 @@ describe("the page (src/view/index.html)", () => {
 
   it("says when it has lost the server, instead of going quiet", () => {
     expect(page).toMatch(/Not connected/);
+  });
+
+  // ---- proposals and approval ----
+
+  it("reads this run's token from the address, sends it in the x-approval-token header, and sends nothing without it", () => {
+    expect(page).toMatch(/URLSearchParams|searchParams/);
+    expect(page).toContain("token");
+    expect(page).toMatch(/x-approval-token/i);
+  });
+
+  it("takes the token out of the address bar once it has it, so it does not stay in the history or a copied link", () => {
+    expect(page).toMatch(/replaceState/);
+    expect(page).toMatch(/searchParams\.delete|delete\(["']token["']\)|location\.pathname/);
+  });
+
+  it("does not put the token anywhere the page keeps for later, such as local storage or a cookie", () => {
+    expect(page).not.toMatch(/localStorage|document\.cookie/);
+  });
+
+  it("says how to get the token when the page has none, such as after a reload: open the link the terminal printed", () => {
+    expect(page).toMatch(/terminal/i);
+  });
+
+  it("approves with a POST to /api/approve, as JSON, with the proposal's id", () => {
+    expect(page).toContain("/api/approve");
+    expect(page).toMatch(/method:\s*["']POST["']/);
+    expect(page).toMatch(/application\/json/);
+    expect(page).toContain("proposalTask");
+  });
+
+  it("has an Approve button that is off unless the server says the proposal can be approved", () => {
+    expect(page).toMatch(/Approve/);
+    expect(page).toMatch(/canApprove/);
+    expect(page).toMatch(/disabled/);
+  });
+
+  it("shows the reviewer's verdict and its reasons, and calls a block a block", () => {
+    expect(page).toMatch(/review/i);
+    expect(page).toMatch(/reasons/);
+    expect(page).toMatch(/block/i);
+  });
+
+  it("draws the command only when the server gave one, in a block that can be copied", () => {
+    expect(page).toMatch(/proposal\.command/);
+    expect(page).toMatch(/navigator\.clipboard/);
+    expect(page).toMatch(/Copy/);
+  });
+
+  it("says what went wrong when an approval is refused, instead of doing nothing", () => {
+    expect(page).toMatch(/\.error|error/);
+    expect(page).toMatch(/response\.ok|res\.ok/);
+  });
+
+  it("styles a proposal's states: waiting, blocked, ready and approved", () => {
+    for (const state of ["awaiting_review", "blocked", "ready", "approved"]) {
+      expect(page).toContain(state);
+    }
+  });
+
+  it("does not build the command itself: it draws the one the server sends", () => {
+    expect(page).not.toMatch(/kubectl --context|set resources|set image/);
   });
 });
