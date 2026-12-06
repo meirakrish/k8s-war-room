@@ -84,6 +84,9 @@ async function useFakeKubectl(script: string) {
   return dir;
 }
 
+/** Like useFakeKubectl, for a pod with one container named "app": the container list is answered, the script answers the rest. */
+const useFakeLogs = (script: string) => useFakeKubectl(`case "$*" in *"get pod"*) echo "app";; *) ${script};; esac`);
+
 describe("list_pods tool", () => {
   afterEach(() => vi.unstubAllEnvs());
 
@@ -144,7 +147,7 @@ describe("pod_logs tool", () => {
 
   it("adds --previous only when the model asks for it", async () => {
     // a fake kubectl that prints each argument it receives on its own line
-    await useFakeKubectl(`printf '%s\\n' "$@"`);
+    await useFakeLogs(`printf '%s\\n' "$@"`);
     const tool = podLogsTool({ context: "war-room" });
 
     const without = String(await tool.invoke({ namespace: "shop", pod: "checkout-1" })).split("\n");
@@ -161,7 +164,7 @@ describe("pod_logs tool", () => {
   });
 
   it("cuts a huge log to a small size but keeps its end, where the error is", async () => {
-    await useFakeKubectl(
+    await useFakeLogs(
       `i=0; while [ $i -lt 500 ]; do echo "noise noise noise noise noise noise noise"; i=$((i+1)); done; echo "FATAL: the real error"`,
     );
     const tool = podLogsTool({ context: "war-room" });
@@ -175,7 +178,7 @@ describe("pod_logs tool", () => {
   // When a container has just restarted, kubectl can exit with success and print this sentence instead of the log.
   // It must reach the model as an error, not as a log it could quote.
   it("fails, instead of returning the text as a log, when kubectl prints that it cannot retrieve the logs", async () => {
-    await useFakeKubectl(`echo "unable to retrieve container logs for containerd://0123abc"`);
+    await useFakeLogs(`echo "unable to retrieve container logs for containerd://0123abc"`);
     const tool = podLogsTool({ context: "war-room" });
 
     await expect(tool.invoke({ namespace: "shop", pod: "checkout-1", previous: true })).rejects.toThrow(
@@ -187,33 +190,152 @@ describe("pod_logs tool", () => {
   const previousIsGone = `case "$*" in *--previous*) printf "unable to retrieve container logs for containerd://0123abc";; *) echo "FATAL: DATABASE_URL is not set";; esac`;
 
   it("falls back to the current log when the previous one is gone, and says so", async () => {
-    await useFakeKubectl(previousIsGone);
+    await useFakeLogs(previousIsGone);
     const tool = podLogsTool({ context: "war-room" });
 
     const text = String(await tool.invoke({ namespace: "shop", pod: "checkout-1", previous: true }));
 
-    expect(text.split("\n")[0]).toContain("previous run's log is not available");
+    expect(text).toContain("previous run's log is not available");
     expect(text).toContain("FATAL: DATABASE_URL is not set");
     expect(text).not.toContain("unable to retrieve");
   });
 
   it("adds no note when the previous log is there", async () => {
-    await useFakeKubectl(`echo "FATAL: from the previous run"`);
+    await useFakeLogs(`echo "FATAL: from the previous run"`);
     const tool = podLogsTool({ context: "war-room" });
 
     const text = String(await tool.invoke({ namespace: "shop", pod: "checkout-1", previous: true }));
 
-    expect(text.trim()).toBe("FATAL: from the previous run");
+    expect(text).toContain("FATAL: from the previous run");
+    expect(text).not.toContain("not available");
   });
 
   it("still returns a log that only mentions that sentence in the middle of other lines", async () => {
-    await useFakeKubectl(`echo "starting"; echo "note: unable to retrieve container logs for x"; echo "done"`);
+    await useFakeLogs(`echo "starting"; echo "note: unable to retrieve container logs for x"; echo "done"`);
     const tool = podLogsTool({ context: "war-room" });
 
     const text = String(await tool.invoke({ namespace: "shop", pod: "checkout-1" }));
 
     expect(text).toContain("starting");
     expect(text).toContain("done");
+  });
+
+  describe("with several containers", () => {
+    // one healthy container and one that crashes, as in cluster/multi.yaml
+    const pod = { namespace: "shop", pod: "multi-1" };
+
+    /** Answers the container list with the given names, and each container's log from the script. */
+    const containers = (names: string, logs: string) =>
+      useFakeKubectl(`case "$*" in *"get pod"*) echo "${names}";; *) ${logs};; esac`);
+
+    it("asks the cluster for the pod's container names, then reads each container's log by name", async () => {
+      const dir = await containers("web worker", `echo "$@" >> "$(dirname "$0")/calls"; echo "log"`);
+      const tool = podLogsTool({ context: "war-room" });
+
+      await tool.invoke(pod);
+
+      const calls = readFileSync(join(dir, "calls"), "utf8").trim().split("\n");
+      expect(calls).toHaveLength(2);
+      expect(calls[0]).toContain("-c web");
+      expect(calls[1]).toContain("-c worker");
+    });
+
+    it("labels each container's log with its name, so the model cannot mix them up", async () => {
+      await containers(
+        "web worker",
+        `case "$*" in *"-c web"*) echo "listening on 8080";; *) echo "FATAL: queue is down";; esac`,
+      );
+      const tool = podLogsTool({ context: "war-room" });
+
+      const text = String(await tool.invoke(pod));
+
+      expect(text).toMatch(/container: web[\s\S]*listening on 8080[\s\S]*container: worker[\s\S]*FATAL: queue is down/);
+      expect(text.indexOf("listening on 8080")).toBeLessThan(text.indexOf("container: worker"));
+    });
+
+    it("applies `previous` to every container, and falls back to the current log per container, saying which", async () => {
+      await containers(
+        "web worker",
+        `case "$*" in *"-c web"*--previous*) echo "web: the previous run";; *"-c worker"*--previous*) printf "unable to retrieve container logs for x";; *"-c worker"*) echo "worker: current only";; esac`,
+      );
+      const tool = podLogsTool({ context: "war-room" });
+
+      const text = String(await tool.invoke({ ...pod, previous: true }));
+      const [web, worker] = text.split(/container: worker/);
+
+      expect(web).toContain("web: the previous run");
+      expect(web).not.toContain("not available");
+      expect(worker).toContain("previous run's log is not available");
+      expect(worker).toContain("worker: current only");
+    });
+
+    // seen on a real cluster: a container that never restarted has no previous run, and kubectl fails instead of
+    // printing the sentence
+    it("falls back to the current log for a container that never restarted, where kubectl fails on --previous", async () => {
+      await containers(
+        "web",
+        `case "$*" in *--previous*) echo 'Error from server (BadRequest): previous terminated container "web" in pod "multi-1" not found' >&2; exit 1;; *) echo "web: listening on 8080";; esac`,
+      );
+      const tool = podLogsTool({ context: "war-room" });
+
+      const text = String(await tool.invoke({ ...pod, previous: true }));
+
+      expect(text).toContain("previous run's log is not available");
+      expect(text).toContain("web: listening on 8080");
+    });
+
+    it("keeps a container's error in its own section, and still returns the other container's log", async () => {
+      await containers(
+        "web worker",
+        `case "$*" in *"-c web"*) echo "listening on 8080";; *) echo "container worker is waiting to start" >&2; exit 1;; esac`,
+      );
+      const tool = podLogsTool({ context: "war-room" });
+
+      const text = String(await tool.invoke(pod));
+
+      expect(text).toContain("listening on 8080");
+      expect(text).toMatch(/container: worker[\s\S]*waiting to start/);
+    });
+
+    it("fails when no container's log could be read", async () => {
+      await containers("web worker", `echo "unable to retrieve container logs for x"`);
+      const tool = podLogsTool({ context: "war-room" });
+
+      await expect(tool.invoke(pod)).rejects.toThrow(/unable to retrieve container logs/);
+    });
+
+    it("cuts each container's log to its own size, so a noisy container does not push out the others", async () => {
+      await containers(
+        "web worker",
+        `case "$*" in *"-c web"*) i=0; while [ $i -lt 500 ]; do echo "noise noise noise noise noise noise"; i=$((i+1)); done; echo "web: the end";; *) echo "worker: FATAL";; esac`,
+      );
+      const tool = podLogsTool({ context: "war-room" });
+
+      const text = String(await tool.invoke(pod));
+
+      expect(text.length).toBeLessThan(2500); // the raw web log alone is about 18,000 characters
+      expect(text).toContain("web: the end");
+      expect(text).toContain("worker: FATAL");
+    });
+
+    it("fails, without reading any log, when the pod has no containers listed", async () => {
+      const dir = await containers("", `touch "$(dirname "$0")/log-read"`);
+      const tool = podLogsTool({ context: "war-room" });
+
+      await expect(tool.invoke(pod)).rejects.toThrow(/no containers/i);
+      expect(existsSync(join(dir, "log-read"))).toBe(false);
+    });
+
+    it.each(["--all-containers", "-f", "web;ls", "Web"])(
+      "does not pass the container name %j to kubectl: it must look like a Kubernetes name",
+      async (name) => {
+        const dir = await containers(name, `touch "$(dirname "$0")/log-read"`);
+        const tool = podLogsTool({ context: "war-room" });
+
+        await expect(tool.invoke(pod)).rejects.toThrow();
+        expect(existsSync(join(dir, "log-read"))).toBe(false);
+      },
+    );
   });
 });
 

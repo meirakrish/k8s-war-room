@@ -329,3 +329,12 @@ from `main`, and open a pull request. CI runs on pull requests.
   path as its argument. The run's header information is saved in the same file, through a second connection from the script.
 - `--list-runs` and `--replay <file>` need no cluster, model or context. A replayed run opens the file read-only and refuses approvals (409).
 - Not done: a picker for earlier runs on the page (the UI session).
+
+## Pod logs from all containers (branch `pod-logs-all-containers`)
+
+- `pod_logs` asks the cluster for the pod's container names (checked as Kubernetes names), then reads each one with `-c <name>`.
+  Each section is labeled `=== container: <name> ===` and cut to its own size. The previous-log fallback works per container,
+  including a container that never restarted (kubectl fails with "previous terminated container ... not found": seen on a real cluster).
+  One container's error stays in its section; the tool fails only when no container has a log.
+- `cluster/multi.yaml`: a pod with a healthy `web` container and a crashing `sidecar`. The logs agent prompt now says to base the finding on the failing container and name it.
+- Not done: init containers; checking that the model names the right container (belongs to the evaluation harness).
