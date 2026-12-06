@@ -73,31 +73,86 @@ export const podLogsToolSchema = z.object({
   pod: podNameSchema,
   previous: z.boolean().optional().describe("Get the previous pod logs"),
 });
+
+/**
+ * The container names of a pod, from the cluster. A name is checked before it reaches kubectl: it comes from the
+ * cluster, but a name that looks like a flag must never be passed on.
+ */
+async function containerNames(namespace: string, pod: string, opts: { context: string }): Promise<string[]> {
+  const out = await kubectl(["get", "pod", pod, "-n", namespace, "-o", "jsonpath={.spec.containers[*].name}"], opts);
+  const names = out.split(/\s+/).filter(Boolean);
+  if (names.length === 0) {
+    throw new Error(`pod ${pod} has no containers listed`);
+  }
+  for (const name of names) {
+    if (!namespaceSchema.safeParse(name).success) {
+      throw new Error(`the container name ${JSON.stringify(name)} is not a valid Kubernetes name`);
+    }
+  }
+  return names;
+}
+
+/** One container's log, cut to its own size. Throws when kubectl has no log to give. */
+async function containerLog(
+  { namespace, pod, container, previous }: { namespace: string; pod: string; container: string; previous?: boolean },
+  opts: { context: string },
+): Promise<string> {
+  const current = ["logs", pod, "-n", namespace, "-c", container, `--tail=${MAX_LOGS_LINES}`];
+  let note = "";
+  let str: string;
+  try {
+    str = await kubectl(previous ? [...current, "--previous"] : current, opts);
+  } catch (error) {
+    // A container that never restarted has no previous run, and kubectl fails instead of printing the sentence.
+    if (!previous || !/previous terminated container .* not found/.test(String(error))) throw error;
+    str = LOGS_UNAVAILABLE;
+  }
+
+  // When a container has just terminated, the previous run's log is already deleted and the log we need is the
+  // current one. Which of the two holds the error depends on the container's state, so the tool handles it.
+  if (previous && str.startsWith(LOGS_UNAVAILABLE)) {
+    note = "[the previous run's log is not available; this is the current container's log]\n";
+    str = await kubectl(current, opts);
+  }
+  // kubectl can exit with success and print this sentence instead of a log.
+  // Return it as an error, so the model cannot quote it as a log line.
+  if (str.startsWith(LOGS_UNAVAILABLE)) {
+    throw new Error(str.trim());
+  }
+  return note + truncateMiddle(str, MAX_LOGS_SIZE);
+}
+
 export const podLogsTool = (_opts: { context: string }): StructuredToolInterface =>
   tool(
     async ({ namespace, pod, previous }: { namespace: string; pod: string; previous?: boolean }) => {
-      const current = ["logs", pod, "-n", namespace, `--tail=${MAX_LOGS_LINES}`];
-      let note = "";
-      let str = await kubectl(previous ? [...current, "--previous"] : current, _opts);
-
-      // When a container has just terminated, the previous run's log is already deleted and the log we need is the
-      // current one. Which of the two holds the error depends on the container's state, so the tool handles it.
-      if (previous && str.startsWith(LOGS_UNAVAILABLE)) {
-        note = "[the previous run's log is not available; this is the current container's log]\n";
-        str = await kubectl(current, _opts);
+      // A pod can run several containers and the failing one is not always the first, so every container is read.
+      const sections: string[] = [];
+      const errors: string[] = [];
+      for (const container of await containerNames(namespace, pod, _opts)) {
+        try {
+          sections.push(
+            `=== container: ${container} ===\n${await containerLog({ namespace, pod, container, previous }, _opts)}`,
+          );
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          errors.push(message);
+          // the error stays in the container's own section: the others may still have a log
+          sections.push(`=== container: ${container} ===\n[no log: ${message}]`);
+        }
       }
-      // kubectl can exit with success and print this sentence instead of a log.
-      // Return it as an error, so the model cannot quote it as a log line.
-      if (str.startsWith(LOGS_UNAVAILABLE)) {
-        throw new Error(str.trim());
+      // nothing to quote from any container: an error for the model, not a text that looks like a result
+      if (errors.length === sections.length) {
+        throw new Error(errors.join("; "));
       }
-      return note + truncateMiddle(str, MAX_LOGS_SIZE);
+      return sections.join("\n");
     },
     {
       name: "pod_logs",
       description:
-        `Reads the last ${MAX_LOGS_LINES} lines of a pod's logs, cut to about ${MAX_LOGS_SIZE} characters (start and end are kept). ` +
-        "Use it after list_pods shows a failing pod, to find out why. " +
+        `Reads the last ${MAX_LOGS_LINES} lines of the logs of every container of a pod, each cut to about ${MAX_LOGS_SIZE} characters ` +
+        "(start and end are kept) and labeled with the container's name. " +
+        "Use it after list_pods shows a failing pod, to find out why. The failing container is the one list_pods " +
+        "shows as not ready or restarting: read the others as context. " +
         "Set previous to true for a pod that keeps restarting (CrashLoopBackOff): the current container has just started " +
         "and printed little, and the error is in the previous run.",
       schema: podLogsToolSchema,

@@ -1,0 +1,21 @@
+# One pod with two containers: `web` is healthy and `sidecar` crashes, so the failing log is not the first container's.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: multi
+  namespace: shop
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: multi }
+  template:
+    metadata:
+      labels: { app: multi }
+    spec:
+      containers:
+        - name: web
+          image: busybox:1.37
+          command: ["sh", "-c", 'echo "web: listening on 8080"; while true; do sleep 30; done']
+        - name: sidecar
+          image: busybox:1.37
+          command: ["sh", "-c", 'echo "sidecar: starting"; echo "FATAL: cannot reach queue at queue:5672" >&2; exit 1']

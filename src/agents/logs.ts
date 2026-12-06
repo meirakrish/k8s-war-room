@@ -8,7 +8,8 @@ export const logsSystemPrompt = (skillsList: string): string =>
     "Work in this order:",
     "(1) Check the skills below against the task. If one matches, call load_skill with its name and follow the " +
       "runbook, including how to report.",
-    "(2) Call pod_logs for the pod with previous set to true.",
+    "(2) Call pod_logs for the pod with previous set to true. It returns the log of every container, each under its " +
+      "own container label. Base the finding on the failing container, the one that is not ready or keeps restarting, and name it.",
     "(3) Call submit_finding once. It completes your task, and it is all the team sees from you. Give it the runbook's " +
       "Cause line as cause, its Evidence line as evidence and its Not visible line as notVisible. Each must be under " +
       "500 characters, so shorten a long message.",

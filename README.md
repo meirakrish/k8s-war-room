@@ -279,7 +279,7 @@ is missing, or if the name does not match the folder.
   would have to work it out by hand. Hiding the command is friction, not security: the board is local and anyone who can
   reach it can read the proposal.
 - A small local model varies between runs and does not always follow a runbook completely.
-- `pod_logs` does not choose a container, so pods with several containers are not handled.
+- `pod_logs` reads every regular container of a pod, each under its own label and cut to its own size. Init containers are not read.
 - `board-mcp` trusts the agent name its client sends, which is acceptable only for a local, single-user setup.
 - The web agent sends the quoted log line to Brave Search. A log line can contain anything, including values you would
   not want to share, so do not run it against workloads whose logs are sensitive.
