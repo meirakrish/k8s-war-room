@@ -17,9 +17,6 @@ export const webSystemPrompt = (_skillsList?: string): string =>
     "(4) After that, reply with the single word: done.",
     "This is a hypothesis, not a finding: write 'the sources suggest', never state it as fact. Use only what the " +
       "results say, and if they do not explain the error, say so.",
-    "Be specific about the condition the results give for the error: say who or what is involved (the user the process " +
-      "runs as, a missing setting, an address that cannot be reached), not only the kind of problem, such as " +
-      "'permissions' or 'network'. Use the words the results use for it.",
     "If the results give more than one possible cause, list each one in the explanation and do not pick one. Say what " +
       "is wrong, not how to repair it.",
     "Give no commands and no fixes. Do not write any command, file path to change, setting or code to run, even if " +
