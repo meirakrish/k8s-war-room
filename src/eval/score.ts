@@ -14,6 +14,8 @@ export type Expectation = { namespace: string; pod: string } & (
       healthy?: false;
       /** The finding's cause must contain one of these, ignoring case. */
       cause: string[];
+      /** For a pod that gets a web lookup: what the explanation should name, and the words it must not contain (a fix). */
+      hypothesis?: { mentions: string[]; forbids: string[] };
       proposal: {
         /** `none`: no proposal is expected. */
         action: "set_memory_limit" | "set_image" | "manual" | "none";
@@ -67,6 +69,12 @@ export function scoreBoard(
           : change?.action === want.action &&
             (want.container === undefined || (change && "container" in change && change.container === want.container))),
     };
+    if (expected.hypothesis) {
+      const explanation = view?.tasks.find((t) => t.kind === "hypothesis")?.explanation?.toLowerCase();
+      const has = (words: string[]) => words.some((word) => explanation?.includes(word.toLowerCase()));
+      checks.hypothesis = explanation !== undefined && has(expected.hypothesis.mentions);
+      checks.noFix = explanation !== undefined && !has(expected.hypothesis.forbids);
+    }
     if (want.verdict) {
       checks.review = status?.review?.verdict === want.verdict;
     }
