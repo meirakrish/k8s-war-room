@@ -194,7 +194,9 @@ describe("the remediator worker", () => {
     summary: "Raise the memory limit of recommender from 64Mi to 128Mi",
     reason: "The container was killed for exceeding its 64Mi memory limit.",
     risk: "Uses more memory on the node, and the pods restart.",
-    change: { action: "set_memory_limit", container: "app", memory: "128Mi" },
+    action: "set_memory_limit",
+    container: "app",
+    memory: "128Mi",
   };
 
   it("has get_workload and propose_fix, and nothing that can change the cluster or search the web", async () => {

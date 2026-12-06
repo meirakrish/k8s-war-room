@@ -53,7 +53,9 @@ export const startViewServer = async (
         }
       } else if (req.url === "/api/pods" && req.method === "GET") {
         try {
-          const pods = buildPodViews(await board.listAllTasks(), await board.listAllPosts());
+          // nothing is being worked on once the run has finished, whatever task it last named
+          const runningTaskId = run.status === "investigating" ? run.taskId : undefined;
+          const pods = buildPodViews(await board.listAllTasks(), await board.listAllPosts(), { runningTaskId });
           const scopes = summarizeScopes(
             pods,
             run.scans.map((scan) => scan.namespace),

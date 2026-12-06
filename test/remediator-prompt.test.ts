@@ -33,6 +33,11 @@ describe("remediatorSystemPrompt", () => {
     expect(prompt).toMatch(/unverified/i);
   });
 
+  it("says the summary is the change itself, in one line, and not a description of what went wrong", () => {
+    expect(prompt).toMatch(/summary[^.]*one line[^.]*what the change is/i);
+    expect(prompt).toMatch(/not what went wrong/i);
+  });
+
   it("says not to write a command: code writes it from the fields", () => {
     expect(prompt).toMatch(/no command|not write a command|do not write any command/i);
   });

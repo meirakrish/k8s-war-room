@@ -27,6 +27,12 @@ describe("the page (src/view/index.html)", () => {
     expect(page).toMatch(/unverified/i);
   });
 
+  it("calls a task that got no result by that name, with a filter of its own, and not working", () => {
+    expect(page).toMatch(/no result/i);
+    expect(page).toMatch(/stalled/);
+    expect(page).toMatch(/\.pill\.stalled/);
+  });
+
   it("opens a source link without sharing the page, in a new tab", () => {
     expect(page).toContain("noopener noreferrer");
   });

@@ -406,6 +406,9 @@
       .card.waiting {
         border-left-color: var(--open);
       }
+      .card.stalled {
+        border-left-color: var(--bad);
+      }
       .card-head {
         display: flex;
         align-items: center;
@@ -470,6 +473,9 @@
       }
       .step.waiting i {
         background: var(--open);
+      }
+      .step.stalled i {
+        background: var(--bad);
       }
       .steps .sep {
         width: 14px;
@@ -544,6 +550,10 @@
       .pill.waiting {
         background: var(--open-soft);
         color: var(--open);
+      }
+      .pill.stalled {
+        background: var(--bad-soft);
+        color: var(--bad);
       }
       .pill.unverified {
         background: var(--open-soft);
@@ -721,11 +731,17 @@
       }
 
       const AGENT = { logs: "Logs", events: "Events", web: "Web lookup" };
-      const STATE_WORD = { waiting: "waiting", working: "working", done: "done" };
+      const STATE_WORD = { waiting: "waiting", working: "working", stalled: "no result", done: "done" };
+      const PENDING_NOTE = {
+        working: "Working on it…",
+        waiting: "Waiting for its turn.",
+        stalled: "The agent took this task and gave up: it delivered no result.",
+      };
       const FILTERS = [
         ["all", "All"],
         ["waiting", "Waiting"],
         ["working", "Working"],
+        ["stalled", "No result"],
         ["done", "Done"],
       ];
 
@@ -864,9 +880,7 @@
           box2.append(el("div", "label", "Sources"), task.links.length ? sources : el("div", "value muted", "none"));
           fields.append(box2);
         } else {
-          fields.append(
-            el("div", "value muted", task.status === "working" ? "Working on it…" : "Waiting for its turn."),
-          );
+          fields.append(el("div", "value muted", PENDING_NOTE[task.status] || "Waiting for its turn."));
         }
         box.append(fields);
         return box;

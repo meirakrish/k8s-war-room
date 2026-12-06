@@ -127,7 +127,7 @@ for (const { name: agent, systemPrompt, tools: buildTools } of agents) {
     if (!claimRes) {
       continue;
     }
-    view.update({ agent });
+    view.update({ agent, taskId: task.id });
 
     const system = systemPrompt(skillsDesc);
     const tools = buildTools({ board, task });
@@ -161,10 +161,11 @@ for (const { name: agent, systemPrompt, tools: buildTools } of agents) {
         console.log(`agent[${agent}] finished task ${task.id}, so lookup task ${lookupTaskId} is waiting for web`);
       }
     }
+    view.update({ taskId: undefined });
   }
 }
 
-view.update({ status: "finished", agent: undefined });
+view.update({ status: "finished", agent: undefined, taskId: undefined });
 console.log(`\n${formatBoard(await board.listAllTasks(), await board.listAllPosts())}`);
 // The view server keeps the script running, so the page stays readable after the agents are done.
 console.log(`\nDone. The board view is still at ${view.url} . Press Ctrl+C to stop.`);

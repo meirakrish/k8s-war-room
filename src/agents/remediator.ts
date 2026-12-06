@@ -11,11 +11,12 @@ export const remediatorSystemPrompt = (_skillsList?: string): string =>
     "Work in this order:",
     "(1) Call get_workload with the namespace and the Deployment named in the task. Do this before propose_fix, so the " +
       "image or the limit you name is the one that is really there.",
-    "(2) Call propose_fix once. It completes your task, and it is all the team sees from you. Give it a summary, the " +
-      "reason (what the cause and the workload show), the risk of the change (what else it affects), and one change: " +
-      "set_memory_limit (a container and a limit such as 128Mi) when the cause is a memory kill, set_image (a container " +
-      "and an image) only when the evidence shows the image or tag does not exist and shows the right one, or manual " +
-      "for everything else. Each text must be under 500 characters.",
+    "(2) Call propose_fix once, with flat fields and no nested object. It completes your task, and it is all the team " +
+      "sees from you. Give it summary (one line that says what the change is, such as 'Raise the memory limit of " +
+      "recommender from 64Mi to 256Mi', not what went wrong), reason (what the cause and the workload show) and risk " +
+      "(what else the change affects), and an action: set_memory_limit with container and memory (a limit such as 128Mi) when the cause is a " +
+      "memory kill; set_image with container and image only when the evidence shows the image or tag does not exist and " +
+      "shows the right one; or manual, with no other field, for everything else. Each text must be under 500 characters.",
     "(3) After that, reply with the single word: done.",
     "Use manual when the fix needs a value or a decision that nobody has shown you, such as a setting, a secret or a " +
       "different way to run the application. Do not invent or guess an image tag, a limit or a setting that the task " +

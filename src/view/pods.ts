@@ -3,7 +3,11 @@
 // text, so this can be tested without a browser.
 import type { Post, Task, TaskStatus } from "../board/types.ts";
 
-export type PodState = "waiting" | "working" | "done";
+/**
+ * `stalled` is a task an agent claimed and then gave up on: the board says inProgress, but nobody is working on it, and
+ * it has no result.
+ */
+export type PodState = "waiting" | "working" | "stalled" | "done";
 
 export interface PodTaskView {
   id: string;
@@ -45,7 +49,18 @@ export interface PodView {
 const NAMESPACE = /Namespace: ([^,\s]+)/;
 const POD = /Pod: ([^,\s]+)/;
 
-const STATE: Record<TaskStatus, PodState> = { open: "waiting", inProgress: "working", closed: "done" };
+/**
+ * Only one agent runs at a time, so a task the board calls inProgress is being worked on only if it is the task the run
+ * is on. Any other one was given up on.
+ */
+const stateOfTask = (task: Task, runningTaskId: string | undefined): PodState =>
+  task.status === "closed"
+    ? "done"
+    : task.status === "open"
+      ? "waiting"
+      : task.id === runningTaskId
+        ? "working"
+        : "stalled";
 
 /** The owner Triage wrote, as `owner: Deployment/recommender`. */
 function ownerFrom(text: string): { kind: string; name: string } | undefined {
@@ -72,8 +87,8 @@ function twoParts(text: string, first: string, second: string): [string, string]
   return match ? [match[1] ?? "", match[2] ?? ""] : [text, ""];
 }
 
-function taskView(task: Task, posts: readonly Post[]): PodTaskView {
-  const status = STATE[task.status];
+function taskView(task: Task, posts: readonly Post[], runningTaskId: string | undefined): PodTaskView {
+  const status = stateOfTask(task, runningTaskId);
   const base = { id: task.id, agent: task.forAgent, status };
   if (status !== "done") {
     return { ...base, kind: "pending" };
@@ -94,6 +109,7 @@ function taskView(task: Task, posts: readonly Post[]): PodTaskView {
 
 function stateOf(tasks: readonly PodTaskView[]): PodState {
   if (tasks.some((t) => t.status === "working")) return "working";
+  if (tasks.some((t) => t.status === "stalled")) return "stalled";
   if (tasks.some((t) => t.status === "waiting")) return "waiting";
   return "done";
 }
@@ -102,7 +118,11 @@ function stateOf(tasks: readonly PodTaskView[]): PodState {
  * One view for each pod, in the order the pods first appear on the board. A pod is its namespace and its name
  * together. Its facts come from the task Triage wrote, not from a lookup task, which says only where the pod is.
  */
-export function buildPodViews(tasks: readonly Task[], posts: readonly Post[]): PodView[] {
+export function buildPodViews(
+  tasks: readonly Task[],
+  posts: readonly Post[],
+  options: { runningTaskId?: string | undefined } = {},
+): PodView[] {
   const groups = new Map<string, { namespace: string; pod: string; tasks: Task[] }>();
   // The remediator's and the reviewer's tasks carry proposals and verdicts, not findings. They are left out of a pod's
   // panels until the page shows them.
@@ -115,7 +135,7 @@ export function buildPodViews(tasks: readonly Task[], posts: readonly Post[]): P
 
   return [...groups.values()].map(({ namespace, pod, tasks: own }) => {
     const source = (own.find((t) => t.forAgent !== "web") ?? own[0])!.description;
-    const views = own.map((task) => taskView(task, posts));
+    const views = own.map((task) => taskView(task, posts, options.runningTaskId));
     const state = stateOf(views);
 
     return {
@@ -156,7 +176,7 @@ export interface ScopeSummary {
   lookups: number;
   restarts: number;
   /** For the filter buttons: how many of the scope's pods are in each state. */
-  counts: { all: number; waiting: number; working: number; done: number };
+  counts: { all: number; waiting: number; working: number; stalled: number; done: number };
   /** What the sidebar says: `no issues`, `N open` or `all done`. */
   badge: string;
   tone: "ok" | "bad";
@@ -176,7 +196,13 @@ function summarizeScope(key: string, label: string, pods: readonly PodView[]): S
     tasksDone: tasks.filter((task) => task.status === "done").length,
     lookups: tasks.filter((task) => task.agent === "web").length,
     restarts: pods.reduce((sum, pod) => sum + (pod.restarts ?? 0), 0),
-    counts: { all: pods.length, waiting: count("waiting"), working: count("working"), done: count("done") },
+    counts: {
+      all: pods.length,
+      waiting: count("waiting"),
+      working: count("working"),
+      stalled: count("stalled"),
+      done: count("done"),
+    },
     badge: pods.length === 0 ? "no issues" : open > 0 ? `${open} open` : "all done",
     tone: open > 0 ? "bad" : "ok",
   };
