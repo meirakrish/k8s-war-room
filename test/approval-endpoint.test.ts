@@ -457,3 +457,146 @@ describe("the approval endpoint and the rest of the server", () => {
     expect(reply.status).toBe(200);
   });
 });
+
+// The page reads each pod's proposal from /api/pods. The command is worked out when it is asked for, and only for a proposal
+// that is approved, so it is never stored on the board and never shown early.
+describe("GET /api/pods: the proposal of a pod", () => {
+  const podHeader = "Namespace: shop, Pod: recommender-5c5b6ccfbc-9h2j9";
+  const triageText = `${podHeader}, phase: Running, owner: Deployment/recommender, container: app, state: waiting, reason: CrashLoopBackOff, last reason: OOMKilled, last exit code: 137, restart count: 9`;
+
+  /** The pod's triage task, closed with a finding, so the pod has a card for the proposal to attach to. */
+  async function podWithCard(board: Board) {
+    const id = await board.addTask("triage", triageText, "logs");
+    await board.claimTask("logs", id);
+    await board.addPost(
+      "logs",
+      "finding",
+      "Cause: killed for exceeding its memory limit\nNot visible: the limit",
+      "reason OOMKilled",
+      id,
+    );
+    await board.completeTask("logs", id);
+  }
+
+  type Proposals = { pods: { pod: string; proposal?: Record<string, unknown> }[] };
+  const proposalOf = async (server: Awaited<ReturnType<typeof start>>) => {
+    const reply = await send(server.port, {
+      method: "GET",
+      path: "/api/pods",
+      headers: { host: `127.0.0.1:${server.port}` },
+    });
+    return { text: reply.text, proposal: (reply.json() as unknown as Proposals).pods[0]?.proposal };
+  };
+
+  it("has none for a pod the remediator has not proposed anything for", async () => {
+    const server = await start();
+    await podWithCard(server.board);
+
+    expect((await proposalOf(server)).proposal).toBeUndefined();
+  });
+
+  it("shows a proposal that is waiting for the reviewer: not approvable, no command", async () => {
+    const server = await start();
+    await podWithCard(server.board);
+    const id = await proposalWith(server.board);
+
+    const { proposal } = await proposalOf(server);
+
+    expect(proposal).toMatchObject({ id, state: "awaiting_review", canApprove: false });
+    expect(proposal).not.toHaveProperty("command");
+  });
+
+  it("shows a proposal the reviewer passed as ready: approvable, no command yet", async () => {
+    const server = await start();
+    await podWithCard(server.board);
+    await proposalWith(server.board, ok);
+
+    const { proposal } = await proposalOf(server);
+
+    expect(proposal).toMatchObject({ state: "ready", canApprove: true, review: { verdict: "ok" } });
+    expect(proposal).not.toHaveProperty("command");
+  });
+
+  it("shows a blocked proposal with the reviewer's reasons: not approvable", async () => {
+    const server = await start();
+    await podWithCard(server.board);
+    await proposalWith(server.board, block);
+
+    const { proposal } = await proposalOf(server);
+
+    expect(proposal).toMatchObject({
+      state: "blocked",
+      canApprove: false,
+      review: { verdict: "block", reasons: block.reasons },
+    });
+    expect(proposal).not.toHaveProperty("command");
+  });
+
+  it("shows a manual proposal as one with nothing to run", async () => {
+    const server = await start();
+    await podWithCard(server.board);
+    await proposalWith(server.board, undefined, manual);
+
+    const { proposal } = await proposalOf(server);
+
+    expect(proposal).toMatchObject({ state: "manual", canApprove: false });
+    expect(proposal).not.toHaveProperty("command");
+  });
+
+  it("gives the command once the engineer has approved, for the run's own context, and not before", async () => {
+    const server = await start();
+    await podWithCard(server.board);
+    const id = await proposalWith(server.board, ok);
+    expect((await proposalOf(server)).proposal).not.toHaveProperty("command");
+
+    await approving(server, id);
+
+    const { proposal } = await proposalOf(server);
+    expect(proposal).toMatchObject({
+      state: "approved",
+      canApprove: false,
+      command: "kubectl --context minikube -n shop set resources deployment/recommender -c app --limits=memory=256Mi",
+    });
+  });
+
+  it("never shows a command anywhere before the approval: not in the pods, the board or the run", async () => {
+    const server = await start();
+    await podWithCard(server.board);
+    await proposalWith(server.board, ok);
+
+    for (const path of ["/api/pods", "/api/board", "/api/run"]) {
+      const reply = await send(server.port, { method: "GET", path, headers: { host: `127.0.0.1:${server.port}` } });
+      expect(reply.text).not.toMatch(/kubectl|set resources/);
+    }
+  });
+
+  it("never puts the command on the board, even after the approval: it is worked out when it is asked for", async () => {
+    const server = await start();
+    await podWithCard(server.board);
+    const id = await proposalWith(server.board, ok);
+
+    await approving(server, id);
+
+    const reply = await send(server.port, {
+      method: "GET",
+      path: "/api/board",
+      headers: { host: `127.0.0.1:${server.port}` },
+    });
+    expect(reply.text).not.toMatch(/kubectl|set resources/);
+  });
+
+  it("does not give the proposal's task a panel of its own: it is the pod's proposal, not a finding", async () => {
+    const server = await start();
+    await podWithCard(server.board);
+    await proposalWith(server.board, ok);
+
+    const reply = await send(server.port, {
+      method: "GET",
+      path: "/api/pods",
+      headers: { host: `127.0.0.1:${server.port}` },
+    });
+    const { pods } = reply.json() as unknown as { pods: { tasks: { agent: string }[] }[] };
+
+    expect(pods[0]!.tasks.map((t) => t.agent)).toEqual(["logs"]);
+  });
+});

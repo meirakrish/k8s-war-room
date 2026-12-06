@@ -2,7 +2,9 @@ import type { Board } from "../board/types.ts";
 import { randomBytes } from "node:crypto";
 import { handleApprove } from "./approve.ts";
 import { describeRun, type RunInfo } from "./header.ts";
+import { proposalStatuses } from "../remediation/status.ts";
 import { buildPodViews, summarizeScopes } from "./pods.ts";
+import { attachProposals } from "./proposals.ts";
 import http from "node:http";
 import { fileURLToPath } from "node:url";
 import fs from "node:fs/promises";
@@ -40,9 +42,11 @@ export const startViewServer = async (
 
   return new Promise((resolve, reject) => {
     const server = http.createServer(async (req, res) => {
-      if ((req.url ?? "").split("?")[0] === "/api/approve") {
+      // a query is no part of the path: the link the terminal prints is /?token=...
+      const pathname = (req.url ?? "").split("?")[0];
+      if (pathname === "/api/approve") {
         await handleApprove(req, res, { board, token, port: () => listeningPort, context: () => run.context });
-      } else if (req.url === "/" && req.method === "GET") {
+      } else if (pathname === "/" && req.method === "GET") {
         try {
           const filePath = path.join(__dirname, "index.html");
           const html = await fs.readFile(filePath, "utf8");
@@ -52,7 +56,7 @@ export const startViewServer = async (
           res.writeHead(500, { "Content-Type": "text/html; charset=utf-8" });
           res.end("Error loading index.html\n");
         }
-      } else if (req.url === "/api/board" && req.method === "GET") {
+      } else if (pathname === "/api/board" && req.method === "GET") {
         try {
           const tasks = await board.listAllTasks();
           const posts = await board.listAllPosts();
@@ -63,11 +67,17 @@ export const startViewServer = async (
           res.writeHead(500, { "Content-Type": "text/html; charset=utf-8" });
           res.end("Error loading board data\n");
         }
-      } else if (req.url === "/api/pods" && req.method === "GET") {
+      } else if (pathname === "/api/pods" && req.method === "GET") {
         try {
           // nothing is being worked on once the run has finished, whatever task it last named
           const runningTaskId = run.status === "investigating" ? run.taskId : undefined;
-          const pods = buildPodViews(await board.listAllTasks(), await board.listAllPosts(), { runningTaskId });
+          const tasks = await board.listAllTasks();
+          const posts = await board.listAllPosts();
+          // a proposal is shown on its pod's card, and its command is worked out here, only for an approved one
+          const pods = attachProposals(
+            buildPodViews(tasks, posts, { runningTaskId }),
+            proposalStatuses(tasks, posts, run.context),
+          );
           const scopes = summarizeScopes(
             pods,
             run.scans.map((scan) => scan.namespace),
@@ -79,7 +89,7 @@ export const startViewServer = async (
           res.writeHead(500, { "Content-Type": "text/html; charset=utf-8" });
           res.end("Error loading pod data\n");
         }
-      } else if (req.url === "/api/run" && req.method === "GET") {
+      } else if (pathname === "/api/run" && req.method === "GET") {
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ run, header: describeRun(run) }));
       } else if (req.method && req.method !== "GET") {

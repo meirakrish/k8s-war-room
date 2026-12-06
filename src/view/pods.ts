@@ -2,6 +2,7 @@
 // so this groups them, reads the facts out of the text, and gives the page plain fields. The page only draws them, as
 // text, so this can be tested without a browser.
 import type { Post, Task, TaskStatus } from "../board/types.ts";
+import type { ProposalView } from "./proposals.ts";
 
 /**
  * `stalled` is a task an agent claimed and then gave up on: the board says inProgress, but nobody is working on it, and
@@ -42,6 +43,8 @@ export interface PodView {
   /** Triage, which is always done, then one step for each task. */
   steps: { label: string; status: PodState }[];
   tasks: PodTaskView[];
+  /** The Remediator's proposal for this pod and where it stands. Left out when there is none. */
+  proposal?: ProposalView;
 }
 
 // Triage writes "Namespace: shop, Pod: <name>, phase: ..." and a lookup task starts the same way. Neither a namespace

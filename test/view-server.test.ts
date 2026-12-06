@@ -402,3 +402,36 @@ describe("startViewServer: a task that got no result", () => {
     expect(body.scopes.find((s) => s.key === "all")!.counts).toMatchObject({ working: 1, stalled: 1 });
   });
 });
+
+// The link the terminal prints is http://127.0.0.1:5555/?token=..., so the page must be served at / with a query on it.
+describe("startViewServer: an address with a query", () => {
+  it("serves the page at / when the address has a query, as the terminal link does", async () => {
+    const { at } = await start();
+
+    const response = await fetch(at("/?token=abc123"));
+
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain("<title>k8s war room</title>");
+  });
+
+  it.each(["/api/board", "/api/pods", "/api/run"])("ignores a query on %s", async (path) => {
+    const { at } = await start();
+
+    expect((await fetch(at(`${path}?x=1`))).status).toBe(200);
+  });
+
+  it("still answers 404 for a path that is not one of its own, with or without a query", async () => {
+    const { at } = await start();
+
+    expect((await fetch(at("/nope?token=abc"))).status).toBe(404);
+    expect((await fetch(at("/api/board/extra?x=1"))).status).toBe(404);
+  });
+
+  it("does not take a query for part of the path: /?/api/board is the page, not the board", async () => {
+    const { at } = await start();
+
+    const response = await fetch(at("/?/api/board"));
+
+    expect(await response.text()).toContain("<title>");
+  });
+});

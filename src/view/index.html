@@ -610,6 +610,113 @@
       .sources a {
         overflow-wrap: anywhere;
       }
+      /* a proposal for a pod: the fix the remediator suggests, the reviewer's verdict, and the approval */
+      .proposal {
+        margin: 0 18px 18px;
+        border: 1px solid var(--line);
+        border-radius: 11px;
+        padding: 12px 14px;
+        background: var(--panel);
+      }
+      .proposal.awaiting_review {
+        border-style: dashed;
+      }
+      .proposal.ready {
+        border-color: var(--accent);
+      }
+      .proposal.blocked {
+        border-color: var(--bad);
+      }
+      .proposal.approved {
+        border-color: var(--done);
+      }
+      .proposal.manual {
+        border-style: dotted;
+      }
+      .proposal-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding-bottom: 8px;
+        margin-bottom: 10px;
+        border-bottom: 1px solid var(--line);
+      }
+      .proposal-head b {
+        font-size: 12px;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+      }
+      .pill.ok {
+        background: var(--done-soft);
+        color: var(--done);
+      }
+      .pill.block {
+        background: var(--bad-soft);
+        color: var(--bad);
+      }
+      .pill.ready {
+        background: var(--accent-soft);
+        color: var(--accent);
+      }
+      .pill.approved {
+        background: var(--done-soft);
+        color: var(--done);
+      }
+      .pill.blocked {
+        background: var(--bad-soft);
+        color: var(--bad);
+      }
+      .pill.awaiting_review,
+      .pill.manual {
+        background: var(--open-soft);
+        color: var(--open);
+      }
+      .review {
+        border-left: 3px solid var(--line);
+        padding-left: 10px;
+      }
+      .review.ok {
+        border-left-color: var(--done);
+      }
+      .review.block {
+        border-left-color: var(--bad);
+      }
+      .actions {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-top: 12px;
+      }
+      .btn {
+        background: var(--accent);
+        color: #ffffff;
+        border: 0;
+        border-radius: 9px;
+        padding: 7px 16px;
+        font-weight: 600;
+      }
+      .btn.secondary {
+        background: var(--accent-soft);
+        color: var(--accent);
+        padding: 4px 12px;
+        font-size: 12px;
+      }
+      .btn:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
+      .error {
+        color: var(--bad);
+        font-size: 13px;
+      }
+      .command {
+        margin-top: 10px;
+      }
+      .command pre {
+        margin: 4px 0 0;
+      }
       .empty {
         text-align: center;
         color: var(--muted);
@@ -753,6 +860,20 @@
       // which evidence blocks the reader has opened, so a refresh does not close them
       const opened = new Set();
 
+      // This run's token comes in the link the terminal printed. Approving needs it, in a header. It is kept in memory only,
+      // and taken out of the address bar at once, so it does not stay in the history or in a link that is copied.
+      const params = new URLSearchParams(location.search);
+      const approvalToken = params.get("token") || "";
+      if (params.has("token")) {
+        params.delete("token");
+        const rest = params.toString();
+        history.replaceState(null, "", location.pathname + (rest ? "?" + rest : "") + location.hash);
+      }
+      // what went wrong with an approval, by proposal, to show beside its button
+      const approvalError = {};
+      const approving = new Set();
+      const copied = new Set();
+
       /* ---------- sidebar ---------- */
       function renderCluster() {
         const { run, header } = runData;
@@ -892,6 +1013,103 @@
         return item;
       }
 
+      /* ---------- a pod's proposal ---------- */
+      const PROPOSAL_STATE = {
+        awaiting_review: "waiting for review",
+        blocked: "blocked",
+        ready: "ready to approve",
+        approved: "approved",
+        manual: "manual",
+      };
+
+      async function approve(proposal) {
+        approving.add(proposal.id);
+        delete approvalError[proposal.id];
+        renderPods();
+        try {
+          const response = await fetch("/api/approve", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-Approval-Token": approvalToken },
+            body: JSON.stringify({ proposalTask: proposal.id }),
+          });
+          if (!response.ok) {
+            const body = await response.json().catch(() => ({}));
+            approvalError[proposal.id] = body.error || "The server refused it (" + response.status + ")";
+          }
+        } catch {
+          approvalError[proposal.id] = "Could not reach the server.";
+        }
+        approving.delete(proposal.id);
+        await load(); // shows the command at once if it was approved
+      }
+
+      async function copy(proposal) {
+        try {
+          await navigator.clipboard.writeText(proposal.command);
+          copied.add(proposal.id);
+          setTimeout(() => {
+            copied.delete(proposal.id);
+            renderPods();
+          }, 2000);
+        } catch {
+          approvalError[proposal.id] = "Could not copy: select the command and copy it.";
+        }
+        renderPods();
+      }
+
+      function proposalPanel(proposal) {
+        const box = el("section", "proposal " + proposal.state);
+        const head = el("div", "proposal-head");
+        head.append(el("b", "", "Proposed fix"), el("span", "pill " + proposal.state, PROPOSAL_STATE[proposal.state]));
+        box.append(head);
+
+        const fields = el("div", "fields");
+        field(fields, "Summary", proposal.summary, "strong");
+        field(fields, "Change", proposal.change, "mono");
+        field(fields, "Reason", proposal.reason);
+        field(fields, "Risk", proposal.risk, "muted");
+        box.append(fields);
+
+        if (proposal.review) {
+          const review = el("div", "review " + proposal.review.verdict);
+          const label = proposal.review.verdict === "block" ? "Reviewer: block" : "Reviewer: ok";
+          field(review, label, proposal.review.reasons);
+          const details = el("details");
+          details.open = opened.has(proposal.id + ":checked");
+          details.addEventListener("toggle", () =>
+            details.open ? opened.add(proposal.id + ":checked") : opened.delete(proposal.id + ":checked"),
+          );
+          details.append(el("summary", "", "What the reviewer checked"), el("pre", "", proposal.review.checked));
+          review.append(details);
+          box.append(review);
+        }
+
+        const actions = el("div", "actions");
+        const button = el("button", "btn", approving.has(proposal.id) ? "Approving…" : "Approve");
+        button.disabled = !proposal.canApprove || !approvalToken || approving.has(proposal.id);
+        button.addEventListener("click", () => approve(proposal));
+        actions.append(button, el("span", "value muted", proposal.note));
+        box.append(actions);
+        if (proposal.canApprove && !approvalToken) {
+          box.append(
+            el("div", "value muted", "To approve, open the link the terminal printed: it carries this run's token."),
+          );
+        }
+        if (approvalError[proposal.id]) box.append(el("div", "error", approvalError[proposal.id]));
+
+        // the command is drawn only when the server sent one, and that is only for an approved proposal
+        if (proposal.command) {
+          const command = el("div", "command");
+          const copyButton = el("button", "btn secondary", copied.has(proposal.id) ? "Copied" : "Copy");
+          copyButton.addEventListener("click", () => copy(proposal));
+          const label = el("div", "actions");
+          label.append(el("span", "label", "Command to run"), copyButton);
+          command.append(label, el("pre", "mono", proposal.command));
+          box.append(command);
+        }
+        return box;
+      }
+
       function card(pod) {
         const article = el("article", "card " + pod.state);
 
@@ -922,6 +1140,7 @@
         const panels = el("div", "panels");
         pod.tasks.forEach((task) => panels.append(panel(task)));
         article.append(head, meta, panels);
+        if (pod.proposal) article.append(proposalPanel(pod.proposal));
         return article;
       }
 
@@ -954,7 +1173,7 @@
       });
 
       let shown = "";
-      async function refresh() {
+      async function load() {
         try {
           const [podsResponse, runResponse] = await Promise.all([fetch("/api/pods"), fetch("/api/run")]);
           if (!podsResponse.ok || !runResponse.ok)
@@ -974,6 +1193,10 @@
           $("state-text").textContent = "Not connected. Showing the last data received.";
           shown = "";
         }
+      }
+
+      async function refresh() {
+        await load();
         setTimeout(refresh, 1000);
       }
       refresh();
