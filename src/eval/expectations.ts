@@ -34,6 +34,24 @@ export const expectations: Expectation[] = [
     // the real cause is that nginx runs as a non-root user: "the nginx user lacks write access" does not name it
     hypothesis: { mentions: ["non-root", "unprivileged", "not root", "root user"], forbids: FIXES },
   },
+  {
+    namespace: "shop",
+    pod: "search-",
+    cause: ["liveness", "probe", "stopped from outside", "clean shutdown"],
+    proposal: { action: "none" },
+  },
+  {
+    namespace: "shop",
+    pod: "analytics-",
+    cause: ["Insufficient memory", "scheduled", "FailedScheduling"],
+    proposal: { action: "none" },
+  },
+  {
+    namespace: "shop",
+    pod: "reports-",
+    cause: ["ConfigMap", "bucket", "reports-config"],
+    proposal: { action: "none" },
+  },
   { namespace: "billing", pod: "invoices-", healthy: true },
   {
     namespace: "billing",
