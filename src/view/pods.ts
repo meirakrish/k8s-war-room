@@ -16,7 +16,11 @@ export interface PodTaskView {
   agent: string;
   status: PodState;
   /** `pending` until the task is done and has something to read. */
-  kind: "finding" | "hypothesis" | "pending";
+  /**
+   * `proposal` and `review` are a delivered proposal and a delivered verdict. They have no panel of their own: the pod's
+   * proposal is drawn for them. `pending` is a task with nothing to read yet, or none left behind.
+   */
+  kind: "finding" | "hypothesis" | "proposal" | "review" | "pending";
   // a finding
   cause?: string;
   notVisible?: string;
@@ -97,6 +101,15 @@ function taskView(task: Task, posts: readonly Post[], runningTaskId: string | un
     return { ...base, kind: "pending" };
   }
 
+  // the remediator's and the reviewer's results are decisions. The engineer's approval is a decision on the remediator's task
+  // too, so any decision on one of their tasks means it delivered.
+  if (
+    (task.forAgent === "remediator" || task.forAgent === "reviewer") &&
+    posts.some((p) => p.taskId === task.id && p.type === "decision")
+  ) {
+    return { ...base, kind: task.forAgent === "remediator" ? "proposal" : "review" };
+  }
+
   const result = posts.findLast((p) => p.taskId === task.id && (p.type === "finding" || p.type === "hypothesis"));
   if (result?.type === "finding") {
     const [cause, notVisible] = twoParts(result.text, "Cause", "Not visible");
@@ -127,9 +140,7 @@ export function buildPodViews(
   options: { runningTaskId?: string | undefined } = {},
 ): PodView[] {
   const groups = new Map<string, { namespace: string; pod: string; tasks: Task[] }>();
-  // The remediator's and the reviewer's tasks carry proposals and verdicts, not findings. They are left out of a pod's
-  // panels until the page shows them.
-  for (const task of tasks.filter((t) => t.forAgent !== "remediator" && t.forAgent !== "reviewer")) {
+  for (const task of tasks) {
     const { namespace, pod, key } = podOf(task);
     const group = groups.get(key) ?? { namespace, pod, tasks: [] };
     group.tasks.push(task);
@@ -137,7 +148,8 @@ export function buildPodViews(
   }
 
   return [...groups.values()].map(({ namespace, pod, tasks: own }) => {
-    const source = (own.find((t) => t.forAgent !== "web") ?? own[0])!.description;
+    // the pod's facts are in the task Triage wrote, not in a lookup, a remediation or a review task
+    const source = (own.find((t) => t.forAgent === "logs" || t.forAgent === "events") ?? own[0])!.description;
     const views = own.map((task) => taskView(task, posts, options.runningTaskId));
     const state = stateOf(views);
 

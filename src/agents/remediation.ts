@@ -28,10 +28,29 @@ const keyOf = (description: string): string | undefined => {
   return namespace && pod ? `${namespace}/${pod}` : undefined;
 };
 
+const IMAGE_PROBLEMS = new Set(["ImagePullBackOff", "ErrImagePull", "InvalidImageName"]);
+
+/**
+ * Could a command fix this pod? Only two kinds of change can become a command: a memory limit, and an image. The pod's own
+ * facts say whether either fits: it was killed for memory (OOMKilled, or exit code 137, a kill), or it cannot start because
+ * of its image. Any other cause is an application error, such as a missing setting or a database that cannot be reached, and
+ * no command fixes that, so a model is not asked.
+ */
+function commandCouldFix(pod: PodView): boolean {
+  const memoryKill = pod.reason === "OOMKilled" || pod.lastReason === "OOMKilled" || pod.exitCode === 137;
+  const imageProblem = pod.reason !== undefined && IMAGE_PROBLEMS.has(pod.reason);
+  return memoryKill || imageProblem;
+}
+
 function describePod(pod: PodView): string | undefined {
   const finding = pod.tasks.find((task) => task.kind === "finding");
   const hypothesis = pod.tasks.find((task) => task.kind === "hypothesis");
-  if (!finding?.cause || /^not determined/i.test(finding.cause) || pod.owner?.kind !== "Deployment") {
+  if (
+    !finding?.cause ||
+    /^not determined/i.test(finding.cause) ||
+    pod.owner?.kind !== "Deployment" ||
+    !commandCouldFix(pod)
+  ) {
     return undefined;
   }
 
@@ -47,7 +66,8 @@ function describePod(pod: PodView): string | undefined {
 
 /**
  * For each pod whose investigation is done (every one of its tasks, including a web lookup), puts one task for the
- * remediator on the board. A pod gets one only if a Deployment owns it and its cause is known, and never a second one.
+ * remediator on the board. A pod gets one only if a Deployment owns it, its cause is known and a command could fix it (a
+ * memory kill or an image problem: see `commandCouldFix`), and never a second one.
  * Returns the new tasks' ids, in the order the pods came.
  */
 export async function createRemediationTasks(board: Board): Promise<string[]> {

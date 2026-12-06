@@ -26,6 +26,8 @@ interface Pod {
   web?: { state: "done"; explanation: string } | { state: "open" } | { state: "inProgress" };
   /** Leave the first task not done. */
   unfinished?: "open" | "inProgress";
+  /** The facts about the pod's state in the task text, after the container: its reason, last reason, exit code and so on. */
+  details?: string;
 }
 
 /** Puts a pod's tasks and posts on the board the way a real run does. */
@@ -36,7 +38,7 @@ async function investigated(board: Board, options: Pod = {}) {
   const evidence =
     options.evidence ?? 'reason OOMKilled, exit code 137, restart count 9, last log line "loading model..."';
 
-  const first = await board.addTask("triage", triageText(namespace, pod, owner), agent);
+  const first = await board.addTask("triage", triageText(namespace, pod, owner, options.details), agent);
   if (unfinished !== "open") {
     await board.claimTask(agent, first);
     if (!unfinished) {
@@ -129,6 +131,7 @@ describe("createRemediationTasks", () => {
       agent: "events",
       pod: "payments-5d966647dc-xvrzs",
       owner: "Deployment/payments",
+      details: 'reason: ImagePullBackOff, restart count: 0, message: "not found"',
       cause: "The image cannot be pulled: the tag does not exist.",
       evidence: 'reason ImagePullBackOff, image "nginx:1.27-alpne", message "not found"',
     });
@@ -269,6 +272,89 @@ describe("createRemediationTasks", () => {
 
     const after = (await board.listAllTasks()).filter((t) => t.forAgent !== "remediator");
     expect(after).toEqual(before);
+  });
+});
+
+// A model is asked only when a command could fix the pod. The pod's own facts say so: a memory kill (a memory limit can be
+// raised) or an image problem (an image or a tag can be changed). Any other cause is an application error, such as a missing
+// setting or a database that cannot be reached, and no command fixes that, so asking a model only costs time and risks a
+// proposal that fixes nothing. Those pods get no remediation task and no proposal.
+describe("createRemediationTasks: only when a command could fix the pod", () => {
+  const withDetails = async (details: string, agent: "logs" | "events" = "logs") => {
+    const board = createMemoryBoard();
+    await investigated(board, { details, agent });
+    return createRemediationTasks(board);
+  };
+
+  it.each([
+    [
+      "the last run was OOMKilled",
+      "reason: CrashLoopBackOff, last reason: OOMKilled, last exit code: 137, restart count: 9",
+    ],
+    ["the pod is OOMKilled now", "reason: OOMKilled, exit code 137, restart count: 9"],
+    [
+      "the exit code is 137, which is a kill, whatever the reason says",
+      "reason: CrashLoopBackOff, last reason: Error, last exit code: 137, restart count: 9",
+    ],
+  ])("makes a task when %s", async (_why, details) => {
+    expect(await withDetails(details)).toHaveLength(1);
+  });
+
+  it.each(["ImagePullBackOff", "ErrImagePull", "InvalidImageName"])(
+    "makes a task for a pod that never started because of %s",
+    async (reason) => {
+      expect(await withDetails(`reason: ${reason}, restart count: 0, message: "not found"`, "events")).toHaveLength(1);
+    },
+  );
+
+  it.each([
+    [
+      "an application that exits with an error",
+      "reason: CrashLoopBackOff, last reason: Error, last exit code: 1, restart count: 5",
+    ],
+    ["another exit code", "reason: CrashLoopBackOff, last reason: Error, last exit code: 2, restart count: 5"],
+    ["a pod that is pending for another reason", "reason: ContainerCreating, restart count: 0"],
+    ["a pod that cannot be scheduled", "reason: Unschedulable, restart count: 0"],
+    ["a container that fails its start", "reason: CreateContainerConfigError, restart count: 0"],
+    ["a pod with nothing known about it", "restart count: 0"],
+  ])("makes no task for %s: no command fixes it", async (_why, details) => {
+    expect(await withDetails(details)).toEqual([]);
+  });
+
+  it("does not mistake the words OOMKilled or 137 in a message for a memory kill", async () => {
+    expect(
+      await withDetails(
+        'reason: CrashLoopBackOff, last reason: Error, last exit code: 1, restart count: 5, message: "see OOMKilled and 137 in the docs"',
+      ),
+    ).toEqual([]);
+  });
+
+  it("asks only for the pods a command could fix when a namespace has several kinds", async () => {
+    const board = createMemoryBoard();
+    await investigated(board, { pod: "a-5d4c8b7f9-aaaaa", owner: "Deployment/a" });
+    await investigated(board, {
+      pod: "b-5d4c8b7f9-bbbbb",
+      owner: "Deployment/b",
+      details: "reason: CrashLoopBackOff, last reason: Error, last exit code: 1, restart count: 5",
+    });
+    await investigated(board, {
+      pod: "c-5d4c8b7f9-ccccc",
+      owner: "Deployment/c",
+      agent: "events",
+      details: 'reason: ImagePullBackOff, restart count: 0, message: "not found"',
+    });
+
+    await createRemediationTasks(board);
+
+    const tasks = await remediationTasks(board);
+    expect(tasks.map((t) => remediationTarget(t.description)?.workload)).toEqual(["a", "c"]);
+  });
+
+  it("still waits for the investigation of a pod it would ask about", async () => {
+    const board = createMemoryBoard();
+    await investigated(board, { unfinished: "inProgress" });
+
+    expect(await createRemediationTasks(board)).toEqual([]);
   });
 });
 

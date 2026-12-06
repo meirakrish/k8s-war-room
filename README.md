@@ -11,9 +11,10 @@ k8s-war-room does that investigation with a team of agents. It hands the enginee
 it. The goal is to also propose a fix, with nothing changing in the cluster until the engineer approves it.
 
 **Where it stands:** the investigation works, with agents that communicate through a board served over MCP. It scans
-every namespace of the cluster that is not a system one. When the logs show an error that needs explaining, a web agent searches for it and posts what the results suggest. Proposing
-and applying fixes is not built yet. There is no agent framework: the agent loop is written by hand
-([src/agents/loop.ts](src/agents/loop.ts)).
+every namespace of the cluster that is not a system one. When the logs show an error that needs explaining, a web agent searches for it and posts what the results suggest. For a
+pod that a Deployment owns, a remediator proposes a fix, a reviewer can block it, and the engineer approves it on the page
+to see the command. **Nothing in the project ever changes the cluster**: the engineer copies the command and runs it.
+There is no agent framework: the agent loop is written by hand ([src/agents/loop.ts](src/agents/loop.ts)).
 
 ## Running it
 
@@ -59,7 +60,9 @@ example, is reported and skipped. `LLM_MODEL` and `OLLAMA_HOST` change the model
 
 ### Watching a run
 
-`pnpm war-room` prints the address of a live view, <http://127.0.0.1:5555>.
+`pnpm war-room` prints the address of a live view, <http://127.0.0.1:5555/?token=...>. **Open that link, not the bare
+address**: the token in it is this run's secret, and approving a proposal needs it. The page takes the token out of the
+address bar as soon as it has it, and keeps it in memory only, so after a reload open the link from the terminal again.
 
 - **Cluster panel (top left).** The kubectl context, the model, the Kubernetes version and how many nodes are ready. The
   version and nodes are read from the cluster with two read-only calls, and if one cannot be read, for lack of permission
@@ -74,6 +77,14 @@ example, is reported and skipped. `LLM_MODEL` and `OLLAMA_HOST` change the model
   with restarts, exit code, last reason and tasks done, and a panel for each task: the cause, what the tools cannot show
   and the evidence, which is collapsed. A web **hypothesis** is drawn apart from a finding, with a dashed amber border and
   the label "unverified", so it is never taken for one. Its sources are the links of the search results.
+
+- **A proposed fix, when there is one.** Under the pod's panels: what to change, why, the risk, the reviewer's verdict with
+  its reasons, and an **Approve** button that is on only for a proposal the reviewer passed. Approving shows the command,
+  with a Copy button. See "Proposals and approval" below.
+- **No result.** A task an agent took and gave up on, which the board still calls in progress, is shown as "no result",
+  with a filter of its own, and not as working. Only the task the run is on is working. This covers the remediator's and the
+  reviewer's tasks too: they are steps in a pod's pipeline and count in its tasks, so a pod is not done while a proposal is
+  still being made or reviewed, and a stuck one shows.
 
 The title, the summary and the filters stay pinned at the top while the pods scroll underneath them. On a narrow screen,
 where the sidebar sits above the content, they scroll with the page instead.
@@ -136,17 +147,17 @@ pnpm format:check
 
 ## The agents
 
-An agent has a narrow job and a small set of tools. Splitting the work keeps each one focused, and will let only one
-of them ever change the cluster.
+An agent has a narrow job and a small set of tools. Splitting the work keeps each one focused, and none of them can
+change the cluster: the Remediator only proposes.
 
-| Agent      | Job                                                   | Runs on | Status    |
-| ---------- | ----------------------------------------------------- | ------- | --------- |
-| Triage     | Finds unhealthy pods in each namespace, one task each | code    | built     |
-| Logs       | Takes pods that have run: reads their logs            | a model | built     |
-| Events     | Takes pods that never started: reads their events     | a model | built     |
-| Web        | Searches the web for an error the logs quoted         | a model | built     |
-| Remediator | Proposes a fix; applies it only after approval        | a model | not built |
-| Reviewer   | Checks the proposed fix before the engineer sees it   | a model | not built |
+| Agent      | Job                                                   | Runs on | Status |
+| ---------- | ----------------------------------------------------- | ------- | ------ |
+| Triage     | Finds unhealthy pods in each namespace, one task each | code    | built  |
+| Logs       | Takes pods that have run: reads their logs            | a model | built  |
+| Events     | Takes pods that never started: reads their events     | a model | built  |
+| Web        | Searches the web for an error the logs quoted         | a model | built  |
+| Remediator | Proposes a fix for a pod a Deployment owns            | a model | built  |
+| Reviewer   | Reads each proposal against the Deployment; can block | a model | built  |
 
 **The web agent.** After Logs or Events closes a task, code decides whether the error is worth a search: the pod
 crashed on its own (last reason `Error`, not OOMKilled or an image problem) and the finding quotes a log line. If so, it
@@ -177,7 +188,51 @@ The board is its own program, `board-mcp`, an [MCP](https://modelcontextprotocol
 starts it and uses it through the same `Board` interface as the in-memory version, and the same tests run against both.
 It keeps its data in memory, so each run starts empty.
 
+## Proposals and approval
+
+When Logs or Events, and the web agent if there was a lookup, are done with a pod, code puts one task for the
+**Remediator** on the board. The pod must be owned by a Deployment (a DaemonSet, a StatefulSet or a bare pod gets none),
+its cause must be known, and **a command must be able to fix it**: the pod's facts must say it was killed for memory
+(`OOMKilled`, or exit code 137) or cannot start because of its image (`ImagePullBackOff`, `ErrImagePull`,
+`InvalidImageName`). Any other cause is an application error, such as a missing setting or a database that cannot be
+reached, and no command fixes that. Those pods get no proposal, and no model run is spent on them. The Remediator reads the Deployment with `get_workload`, which shows each container's name,
+image and memory limit and never an environment variable, and delivers a proposal with `propose_fix`.
+
+A proposal is data: a summary, the reason, the risk, and one change from a short list.
+
+| Change             | Meant for                                   | Becomes                                           |
+| ------------------ | ------------------------------------------- | ------------------------------------------------- |
+| `set_memory_limit` | a container killed for exceeding its memory | `kubectl ... set resources ... --limits=memory=X` |
+| `set_image`        | an image or a tag that does not exist       | `kubectl ... set image ... container=image`       |
+| `manual`           | anything that needs a value or a decision   | no command: a person has to decide                |
+
+The model fills in flat fields (`action`, `container`, `memory`, `image`), and **code builds the command** from them, after
+checking each field against a strict pattern. A model never types a command.
+
+For every proposal that has a command, code puts a task for the **Reviewer** on the board. It reads the proposal, the cause
+and the evidence, checks them against the Deployment with `get_workload`, and says `ok` or `block`, with reasons. A block
+is not advice: the server refuses to approve a blocked proposal. A manual proposal is not reviewed, since there is nothing
+to run. Without a verdict, a proposal cannot be approved either.
+
+The engineer approves on the page. That records the approval on the board, as the author `engineer`, and only then does the
+page show the command. The project does not run it.
+
 ## Safety
+
+- **Nothing here changes the cluster.** The `kubectl` function stays read-only. A fix is a proposal, and approving it shows
+  a command for a person to run.
+- **A model never types a command.** It fills in fields, each checked against a strict pattern (a namespace, a Deployment
+  name, a container name, a memory quantity, an image reference), and code builds the command. The context in it is
+  quoted for a shell if it needs it. A field that does not belong to the chosen change is refused, not ignored.
+- **A proposal is aimed by its task, not by the model.** The namespace and the Deployment come from the task, fixed by code
+  when the tool is made.
+- **Approving is guarded.** The only request that changes anything needs this run's token in a header (never in the
+  address or the body), a `Host` and an `Origin` that are the page's own, a JSON body of exactly one field and at most
+  1 KB, and a proposal that is ready. Any website open in the same browser can send a request to a page on localhost,
+  which is why the token and the header checks are there. A blocked proposal, one with no verdict and a manual one are
+  refused. An approval posted for a blocked proposal changes nothing.
+- **Only the engineer approves.** An approval counts only if its author is `engineer`, and no agent can post as the
+  engineer, since an agent's name is fixed by code when its tools are made.
 
 - **Read-only.** Every cluster call goes through one function that allows only `get`, `logs`, `describe` and `events`,
   runs `kubectl` without a shell, and always names the cluster context.
@@ -207,7 +262,14 @@ is missing, or if the name does not match the folder.
 
 ## Known limits
 
-- The findings have the right shape, but nothing checks that they are correct. That is the Reviewer's job.
+- The findings have the right shape, but nothing checks that they are correct. The Reviewer checks a proposal against the
+  Deployment, not a finding against the cluster.
+- Proposals are for pods a Deployment owns, and only a memory limit and an image can become a command, so only a memory
+  kill or an image problem gets one. Every other cause is left to the engineer, with no proposal. In a real run the Remediator proposed an image the Deployment already used; the Reviewer blocked it. A 9B model
+  reviewing a 9B model is a safeguard, not a guarantee, and the command is still yours to read before you run it.
+- A proposal the reviewer gave no verdict for cannot be approved, and the command is hidden until approval, so the engineer
+  would have to work it out by hand. Hiding the command is friction, not security: the board is local and anyone who can
+  reach it can read the proposal.
 - A small local model varies between runs and does not always follow a runbook completely.
 - `pod_logs` does not choose a container, so pods with several containers are not handled.
 - `board-mcp` trusts the agent name its client sends, which is acceptable only for a local, single-user setup.
@@ -227,6 +289,6 @@ is missing, or if the name does not match the folder.
 
 ## Next
 
-Remediator and Reviewer with an approval gate, persistent storage for the board (SQLite) so past incidents can be viewed, and
-evaluation runs against deliberately broken clusters. The evaluation is also where the web agent's prompt
+Persistent storage for the board (SQLite) so past incidents and approvals survive a restart, and evaluation runs against
+deliberately broken clusters. The evaluation is also where the web agent's prompt
 gets tuned, on more than one pod.

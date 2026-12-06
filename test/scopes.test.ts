@@ -169,3 +169,17 @@ describe("summarizeScopes: pods that got no result", () => {
     expect(scope("billing")).toMatchObject({ tasks: 2, tasksDone: 1 });
   });
 });
+
+describe("summarizeScopes: the remediator's and the reviewer's tasks", () => {
+  it("counts them like any other task, done or not", () => {
+    const pods = [pod("shop", "a-5d4c8b7f9-aaaaa", [done("logs"), done("remediator"), task("reviewer", "waiting")])];
+
+    expect(summarizeScopes(pods, ["shop"])[0]).toMatchObject({ tasks: 3, tasksDone: 2 });
+  });
+
+  it("counts a pod whose remediator got no result as stalled", () => {
+    const pods = [pod("shop", "a-5d4c8b7f9-aaaaa", [done("logs"), task("remediator", "stalled")])];
+
+    expect(summarizeScopes(pods, ["shop"])[0]!.counts).toMatchObject({ stalled: 1, done: 0 });
+  });
+});

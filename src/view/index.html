@@ -837,7 +837,13 @@
         return node;
       }
 
-      const AGENT = { logs: "Logs", events: "Events", web: "Web lookup" };
+      const AGENT = {
+        logs: "Logs",
+        events: "Events",
+        web: "Web lookup",
+        remediator: "Remediator",
+        reviewer: "Reviewer",
+      };
       const STATE_WORD = { waiting: "waiting", working: "working", stalled: "no result", done: "done" };
       const PENDING_NOTE = {
         working: "Working on it…",
@@ -1138,7 +1144,11 @@
         meta.append(metaItem("Tasks", done + " / " + pod.tasks.length));
 
         const panels = el("div", "panels");
-        pod.tasks.forEach((task) => panels.append(panel(task)));
+        // A delivered proposal and a delivered verdict are drawn as the pod's proposal, so they get no task panel. A remediator
+        // or a reviewer task that has not delivered, or got no result, does, like any other.
+        pod.tasks
+          .filter((task) => task.kind !== "proposal" && task.kind !== "review")
+          .forEach((task) => panels.append(panel(task)));
         article.append(head, meta, panels);
         if (pod.proposal) article.append(proposalPanel(pod.proposal));
         return article;

@@ -420,55 +420,162 @@ describe("buildPodViews: the owner", () => {
   });
 });
 
-describe("buildPodViews: the remediator's tasks", () => {
-  it("leaves them out of a pod's tasks and steps, since a proposal is not a finding and has no panel yet", () => {
-    const logs = task({
-      description: crashed("shop", "x-5d4c8b7f9-aaaaa"),
-      forAgent: "logs",
-      status: "closed",
-      claimedBy: "logs",
-    });
-    const fix = task({
-      description: "Namespace: shop, Pod: x-5d4c8b7f9-aaaaa, owner: Deployment/x\nCause: c\nEvidence: e",
+// The remediator's and the reviewer's tasks are tasks like the others: they count toward a pod's tasks and steps, they can be
+// waiting, working, done or stalled, and a stuck one must show. The page gives them no panel of their own, since a delivered
+// proposal and a delivered verdict are drawn as the pod's proposal, so their kind says that.
+describe("buildPodViews: the remediator's and the reviewer's tasks", () => {
+  const header = (pod: string) => `Namespace: shop, Pod: ${pod}, owner: Deployment/x`;
+  const logsDone = (pod = "x-5d4c8b7f9-aaaaa") =>
+    task({ description: crashed("shop", pod), forAgent: "logs", status: "closed", claimedBy: "logs" });
+  const fix = (status: Task["status"], pod = "x-5d4c8b7f9-aaaaa") =>
+    task({
+      description: `${header(pod)}\nCause: c\nEvidence: e`,
       forAgent: "remediator",
-      status: "closed",
-      claimedBy: "remediator",
+      status,
+      ...(status !== "open" && { claimedBy: "remediator" }),
     });
-
-    const [view] = buildPodViews([logs, fix], [finding(logs.id)]);
-
-    expect(view!.tasks.map((t) => t.agent)).toEqual(["logs"]);
-    expect(view!.steps.map((s) => s.label)).toEqual(["Triage", "logs"]);
-  });
-
-  it("does not make a view of its own for a remediator's task", () => {
-    const fix = task({
-      description: "Namespace: shop, Pod: y-5d4c8b7f9-bbbbb, owner: Deployment/y",
-      forAgent: "remediator",
-    });
-    expect(buildPodViews([fix], [])).toEqual([]);
-  });
-});
-
-describe("buildPodViews: the reviewer's tasks", () => {
-  it("leaves them out too, for the same reason as the remediator's", () => {
-    const logs = task({
-      description: crashed("shop", "x-5d4c8b7f9-aaaaa"),
-      forAgent: "logs",
-      status: "closed",
-      claimedBy: "logs",
-    });
-    const review = task({
-      description: "Namespace: shop, Pod: x-5d4c8b7f9-aaaaa, owner: Deployment/x\nProposal: raise it",
+  const review = (status: Task["status"], pod = "x-5d4c8b7f9-aaaaa") =>
+    task({
+      description: `${header(pod)}\nProposal: raise it`,
       forAgent: "reviewer",
-      status: "closed",
-      claimedBy: "reviewer",
+      status,
+      ...(status !== "open" && { claimedBy: "reviewer" }),
+    });
+  const proposalPost = (taskId: string, author = "remediator"): Post => ({
+    taskId,
+    author,
+    type: "decision",
+    text: "Proposal: raise it\nWhy: x\nRisk: y",
+    evidence: "{}",
+  });
+
+  it("counts them among a pod's tasks and steps, after the investigation", () => {
+    const logs = logsDone();
+    const remediation = fix("closed");
+    const verdict = review("closed");
+
+    const [view] = buildPodViews(
+      [logs, remediation, verdict],
+      [finding(logs.id), proposalPost(remediation.id), proposalPost(verdict.id, "reviewer")],
+    );
+
+    expect(view!.tasks.map((t) => t.agent)).toEqual(["logs", "remediator", "reviewer"]);
+    expect(view!.steps.map((s) => s.label)).toEqual(["Triage", "logs", "remediator", "reviewer"]);
+  });
+
+  it("makes the pod waiting while its remediator task is, even though the investigation is done", () => {
+    const logs = logsDone();
+    const [view] = buildPodViews([logs, fix("open")], [finding(logs.id)]);
+
+    expect(view!.tasks[1]).toMatchObject({ agent: "remediator", status: "waiting", kind: "pending" });
+    expect(view!.state).toBe("waiting");
+  });
+
+  it("makes the pod working while the run is on its remediator task", () => {
+    const logs = logsDone();
+    const remediation = fix("inProgress");
+
+    const [view] = buildPodViews([logs, remediation], [finding(logs.id)], { runningTaskId: remediation.id });
+
+    expect(view!.tasks[1]).toMatchObject({ status: "working", kind: "pending" });
+    expect(view!.state).toBe("working");
+  });
+
+  it("shows a remediator task that got no result as stalled, and the pod with it", () => {
+    const logs = logsDone();
+
+    const [view] = buildPodViews([logs, fix("inProgress")], [finding(logs.id)]);
+
+    expect(view!.tasks[1]).toMatchObject({ agent: "remediator", status: "stalled", kind: "pending" });
+    expect(view!.state).toBe("stalled");
+  });
+
+  it("does the same for a reviewer task that got no result", () => {
+    const logs = logsDone();
+    const remediation = fix("closed");
+
+    const [view] = buildPodViews(
+      [logs, remediation, review("inProgress")],
+      [finding(logs.id), proposalPost(remediation.id)],
+    );
+
+    expect(view!.tasks[2]).toMatchObject({ agent: "reviewer", status: "stalled", kind: "pending" });
+    expect(view!.state).toBe("stalled");
+  });
+
+  it("is done only when the remediator and the reviewer are done too", () => {
+    const logs = logsDone();
+    const remediation = fix("closed");
+
+    expect(
+      buildPodViews([logs, remediation, review("open")], [finding(logs.id), proposalPost(remediation.id)])[0]!.state,
+    ).toBe("waiting");
+    expect(
+      buildPodViews([logs, remediation, review("closed")], [finding(logs.id), proposalPost(remediation.id)])[0]!.state,
+    ).toBe("done");
+  });
+
+  it("calls a delivered proposal a proposal, and a delivered verdict a review, not a finding", () => {
+    const logs = logsDone();
+    const remediation = fix("closed");
+    const verdict = review("closed");
+
+    const [view] = buildPodViews(
+      [logs, remediation, verdict],
+      [finding(logs.id), proposalPost(remediation.id), proposalPost(verdict.id, "reviewer")],
+    );
+
+    expect(view!.tasks[1]).toMatchObject({ kind: "proposal", status: "done" });
+    expect(view!.tasks[2]).toMatchObject({ kind: "review", status: "done" });
+    expect(view!.tasks[1]).not.toHaveProperty("cause");
+  });
+
+  it("still calls it a proposal after the engineer has approved it: the approval is a post on the same task", () => {
+    const logs = logsDone();
+    const remediation = fix("closed");
+
+    const [view] = buildPodViews(
+      [logs, remediation],
+      [finding(logs.id), proposalPost(remediation.id), proposalPost(remediation.id, "engineer")],
+    );
+
+    expect(view!.tasks[1]).toMatchObject({ kind: "proposal" });
+  });
+
+  it("keeps a closed task that left nothing behind as pending: there is nothing to draw", () => {
+    const logs = logsDone();
+    const [view] = buildPodViews([logs, fix("closed")], [finding(logs.id)]);
+
+    expect(view!.tasks[1]).toMatchObject({ kind: "pending", status: "done" });
+  });
+
+  it("takes the facts of the pod from the investigation, not from the remediator's task", () => {
+    const logs = logsDone();
+    const [view] = buildPodViews([fix("open"), logs], [finding(logs.id)]);
+
+    // the Triage text says no owner, and the remediator's header says Deployment/x: the pod's facts are the Triage ones
+    expect(view).toMatchObject({ reason: "CrashLoopBackOff", restarts: 4 });
+    expect(view!.owner).toBeUndefined();
+  });
+
+  it("still shows a remediator task whose pod has no other task, so nothing on the board is hidden", () => {
+    const views = buildPodViews([fix("open", "y-5d4c8b7f9-bbbbb")], []);
+
+    expect(views).toHaveLength(1);
+    expect(views[0]).toMatchObject({ pod: "y-5d4c8b7f9-bbbbb", state: "waiting" });
+  });
+
+  it("keeps the two pods of the same name in two namespaces apart, whoever the task is for", () => {
+    const blue = task({
+      description: "Namespace: blue, Pod: w-5d4c8b7f9-aaaaa, owner: Deployment/w",
+      forAgent: "remediator",
+    });
+    const green = task({
+      description: "Namespace: green, Pod: w-5d4c8b7f9-aaaaa, owner: Deployment/w",
+      forAgent: "remediator",
     });
 
-    const [view] = buildPodViews([logs, review], [finding(logs.id)]);
-
-    expect(view!.tasks.map((t) => t.agent)).toEqual(["logs"]);
-    expect(buildPodViews([review], [])).toEqual([]);
+    expect(buildPodViews([blue, green], []).map((v) => v.namespace)).toEqual(["blue", "green"]);
   });
 });
 

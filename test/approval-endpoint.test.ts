@@ -585,7 +585,7 @@ describe("GET /api/pods: the proposal of a pod", () => {
     expect(reply.text).not.toMatch(/kubectl|set resources/);
   });
 
-  it("does not give the proposal's task a panel of its own: it is the pod's proposal, not a finding", async () => {
+  it("counts the proposal's and the verdict's tasks among the pod's tasks, as proposal and review, with no finding in them", async () => {
     const server = await start();
     await podWithCard(server.board);
     await proposalWith(server.board, ok);
@@ -595,8 +595,12 @@ describe("GET /api/pods: the proposal of a pod", () => {
       path: "/api/pods",
       headers: { host: `127.0.0.1:${server.port}` },
     });
-    const { pods } = reply.json() as unknown as { pods: { tasks: { agent: string }[] }[] };
+    const { pods } = reply.json() as unknown as { pods: { tasks: { agent: string; kind: string }[] }[] };
 
-    expect(pods[0]!.tasks.map((t) => t.agent)).toEqual(["logs"]);
+    expect(pods[0]!.tasks.map((t) => [t.agent, t.kind])).toEqual([
+      ["logs", "finding"],
+      ["remediator", "proposal"],
+      ["reviewer", "review"],
+    ]);
   });
 });

@@ -33,6 +33,16 @@ describe("the page (src/view/index.html)", () => {
     expect(page).toMatch(/\.pill\.stalled/);
   });
 
+  it("names the remediator and the reviewer, in a card's steps and when one of them has not delivered", () => {
+    expect(page).toContain("Remediator");
+    expect(page).toContain("Reviewer");
+  });
+
+  it("draws no task panel for a delivered proposal or a delivered verdict: the proposal panel is for them", () => {
+    expect(page).toMatch(/"proposal"/);
+    expect(page).toMatch(/"review"/);
+  });
+
   it("opens a source link without sharing the page, in a new tab", () => {
     expect(page).toContain("noopener noreferrer");
   });
