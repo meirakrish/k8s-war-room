@@ -32,7 +32,14 @@ const memory: Proposal = {
 async function investigate(
   board: Board,
   text: string,
-  options: { cause?: string; proposal?: Proposal; verdict?: "ok" | "block"; unfinished?: boolean } = {},
+  options: {
+    cause?: string;
+    proposal?: Proposal;
+    verdict?: "ok" | "block";
+    unfinished?: boolean;
+    /** The web agent's explanation, for a pod that was looked up. */
+    hypothesis?: string;
+  } = {},
 ) {
   for (const agent of ["logs", "events"] as const) {
     const id = await board.addTask("triage", text, agent);
@@ -46,6 +53,22 @@ async function investigate(
       id,
     );
     await board.completeTask(agent, id);
+  }
+  if (options.hypothesis !== undefined) {
+    const id = await board.addTask(
+      "lookup",
+      `${text.split(", phase")[0]}\nSearch the web for an explanation of this error: x`,
+      "web",
+    );
+    await board.claimTask("web", id);
+    await board.addPost(
+      "web",
+      "hypothesis",
+      `Explanation: ${options.hypothesis}\nNot verified: whether this pod has it`,
+      "https://example.com/a",
+      id,
+    );
+    await board.completeTask("web", id);
   }
   if (options.proposal) {
     const [id] = await createRemediationTasks(board);
@@ -174,6 +197,58 @@ describe("scoreBoard: a broken pod", () => {
     ]);
 
     expect(results.map((r) => r.checks.found)).toEqual([true, false]);
+  });
+});
+
+describe("scoreBoard: the web agent's hypothesis", () => {
+  const gateway =
+    "Namespace: shop, Pod: gateway-7fcb7889-cw562, phase: Running, container: app, state: waiting, reason: CrashLoopBackOff";
+  const expected: Expectation = {
+    namespace: "shop",
+    pod: "gateway-",
+    cause: ["permission"],
+    proposal: { action: "none" },
+    hypothesis: { mentions: ["non-root", "unprivileged"], forbids: ["chown", "chmod"] },
+  };
+  const check = async (hypothesis: string | undefined) => {
+    const board = createMemoryBoard();
+    await investigate(board, gateway, { cause: "permission denied", hypothesis });
+    return (await score(board, [expected]))[0]!.checks;
+  };
+
+  it("passes when the explanation names one of the expected causes and gives no fix", async () => {
+    const checks = await check(
+      "the sources suggest nginx runs as a non-root user and cannot write its cache directory",
+    );
+
+    expect(checks).toMatchObject({ hypothesis: true, noFix: true });
+  });
+
+  it("matches ignoring case, and fails when no expected cause is named", async () => {
+    expect(await check("NGINX runs as an Unprivileged user")).toMatchObject({ hypothesis: true });
+    expect(await check("the sources suggest a permission problem on a directory")).toMatchObject({ hypothesis: false });
+  });
+
+  it("fails 'noFix' when the explanation carries a forbidden word, ignoring case", async () => {
+    expect(await check("it runs as non-root; run CHOWN on the directory")).toMatchObject({
+      hypothesis: true,
+      noFix: false,
+    });
+  });
+
+  it("fails both when the pod was not looked up", async () => {
+    expect(await check(undefined)).toMatchObject({ hypothesis: false, noFix: false });
+  });
+
+  it("is not checked for an expectation without a hypothesis", async () => {
+    const board = createMemoryBoard();
+    await investigate(board, gateway, { cause: "permission denied", hypothesis: "x" });
+    const { hypothesis: _left, ...plain } = expected as Extract<Expectation, { cause: string[] }>;
+
+    const { checks } = (await score(board, [plain]))[0]!;
+
+    expect("hypothesis" in checks).toBe(false);
+    expect("noFix" in checks).toBe(false);
   });
 });
 

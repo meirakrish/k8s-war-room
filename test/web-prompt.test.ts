@@ -33,6 +33,11 @@ describe("webSystemPrompt", () => {
     expect(prompt).not.toMatch(/sources \(/);
   });
 
+  it("asks for the specific condition the results give, not only the kind of problem", () => {
+    expect(prompt).toMatch(/specific/i);
+    expect(prompt).toMatch(/the user the process runs as/);
+  });
+
   it("ends the task with the single word done, like the other agents", () => {
     expect(prompt).toMatch(/done/);
   });
