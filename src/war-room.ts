@@ -16,6 +16,7 @@ import { loadSkills } from "./skills/loader.ts";
 import { AIMessage } from "@langchain/core/messages";
 import { startViewServer } from "./view/server.ts";
 import { parseCliArgs } from "./args.ts";
+import { openInBrowser, wantsBrowser } from "./view/open.ts";
 import { createLookupTask } from "./agents/lookup.ts";
 import { createRemediationTasks } from "./agents/remediation.ts";
 import { createReviewTasks } from "./agents/review.ts";
@@ -50,6 +51,10 @@ const view = await startViewServer(board, serverPort, { context, model: llm.mode
 // Approving a proposal needs this run's token, so the link that opens the view carries it.
 const viewLink = `${view.url}/?token=${view.token}`;
 console.log("Board view:", viewLink);
+// Open it for the engineer, with the token, so the link need not be copied. `--no-open` or WAR_ROOM_OPEN=0 turns this off.
+if (wantsBrowser(process.argv, process.env) && !openInBrowser(viewLink)) {
+  console.log("Could not open a browser. Open the link above.");
+}
 
 // Registered before the agents start, so Ctrl+C cleans up at any moment.
 process.once("SIGINT", async () => {

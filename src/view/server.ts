@@ -1,6 +1,7 @@
 import type { Board } from "../board/types.ts";
 import { randomBytes } from "node:crypto";
 import { handleApprove } from "./approve.ts";
+import { cookieValue, isOwnHost, sameSecret, SESSION_COOKIE, sessionCookie } from "./session.ts";
 import { describeRun, type RunInfo } from "./header.ts";
 import { proposalStatuses } from "../remediation/status.ts";
 import { buildPodViews, summarizeScopes } from "./pods.ts";
@@ -48,9 +49,23 @@ export const startViewServer = async (
         await handleApprove(req, res, { board, token, port: () => listeningPort, context: () => run.context });
       } else if (pathname === "/" && req.method === "GET") {
         try {
+          // The token in the address starts a session. A later visit with the session cookie and no token is sent back to
+          // the link with it, which is what a reload is, so the page does not lose it. Only for this server's own Host.
+          const own = isOwnHost(req.headers.host, listeningPort);
+          const given = new URL(req.url ?? "/", "http://placeholder").searchParams.get("token");
+          const hasToken = own && sameSecret(given, token);
+          if (own && !hasToken && sameSecret(cookieValue(req.headers.cookie, SESSION_COOKIE), token)) {
+            res.writeHead(302, { Location: `/?token=${token}`, "Cache-Control": "no-store" });
+            res.end();
+            return;
+          }
+
           const filePath = path.join(__dirname, "index.html");
           const html = await fs.readFile(filePath, "utf8");
-          res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+          res.writeHead(200, {
+            "Content-Type": "text/html; charset=utf-8",
+            ...(hasToken && { "Set-Cookie": sessionCookie(token) }),
+          });
           res.end(html);
         } catch (err) {
           res.writeHead(500, { "Content-Type": "text/html; charset=utf-8" });
