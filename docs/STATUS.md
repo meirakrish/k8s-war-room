@@ -338,3 +338,14 @@ from `main`, and open a pull request. CI runs on pull requests.
   One container's error stays in its section; the tool fails only when no container has a log.
 - `cluster/multi.yaml`: a pod with a healthy `web` container and a crashing `sidecar`. The logs agent prompt now says to base the finding on the failing container and name it.
 - Not done: init containers; checking that the model names the right container (belongs to the evaluation harness).
+
+## Code checks in the reviewer (branch `reviewer-code-checks`)
+
+- `src/remediation/checks.ts`: `checkProposal` compares the proposal with the Deployment as it is when the review is submitted:
+  the container exists, a memory limit is higher than the current one (quantities are compared, not text), an image differs
+  from the current one, and the Deployment is the one the proposal names. `applyChecks` turns a failed check into a block
+  (problems first in the reasons, the model's text after, within 500 characters). `proposalChecker` finds the proposal on the
+  board by the review task, reads the Deployment, and fails closed when either cannot be done.
+- `submit_review` takes `checks`; the model cannot approve past them. The proposal has no "current value" field, so that check
+  is covered by the current limit and image read from the cluster.
+- A cluster read that fails blocks the proposal (stated in the reasons); a transient kubectl error therefore blocks it for good.

@@ -3,6 +3,7 @@
 import { type StructuredToolInterface, tool } from "@langchain/core/tools";
 import { z } from "zod";
 import type { Board, Post } from "../board/types.ts";
+import { applyChecks } from "./checks.ts";
 
 const text = z.string().min(5).max(500);
 
@@ -41,9 +42,17 @@ export function reviewFromPost(post: Post): Review | undefined {
  * the tool is made, so a model cannot post as the engineer. A field the model sends that is not in the schema is refused.
  * The agent must have claimed the task, and a task that is already completed is refused.
  */
-export const submitReviewTool = (_opts: { board: Board; agent: string; taskId: string }): StructuredToolInterface =>
+export const submitReviewTool = (_opts: {
+  board: Board;
+  agent: string;
+  taskId: string;
+  /** Code checks on the proposal. Each problem they return turns the verdict into a block. */
+  checks?: () => Promise<string[]>;
+}): StructuredToolInterface =>
   tool(
-    async (review: Review) => {
+    async (given: Review) => {
+      // a failed check blocks the proposal, whatever the model said
+      const review = applyChecks(given, _opts.checks ? await _opts.checks() : []);
       if (!(await _opts.board.completeTask(_opts.agent, _opts.taskId))) {
         throw new Error("This task is not yours to complete, or its result was already submitted");
       }
