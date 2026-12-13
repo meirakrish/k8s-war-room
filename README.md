@@ -78,14 +78,15 @@ script says so and the link is in the terminal.
 - **The summary.** For the chosen scope: unhealthy pods, tasks done, web lookups and restarts, and what the team is doing
   right now (scanning, which agent is working, finished). Filters (all, waiting, working, done) and a search box narrow
   the pods.
-- **One card for each pod.** It shows the pod's reason, its pipeline (Triage, then logs or events, then web), a strip
-  with restarts, exit code, last reason and tasks done, and a panel for each task: the cause, what the tools cannot show
-  and the evidence, which is collapsed. A web **hypothesis** is drawn apart from a finding, with a dashed amber border and
-  the label "unverified", so it is never taken for one. Its sources are the links of the search results.
+- **One card for each pod.** At the top is what the pod needs now: **Approve the fix**, **Run the command**, **Fix by
+  hand**, or that it is still in progress. Under it is a timeline, one step for each agent with what it said (the cause,
+  the proposed change, the verdict), and a last step for you. Evidence is collapsed. A web **hypothesis** is drawn apart
+  from a finding, with a dashed amber border and the words "unverified: from a web search". Its sources are the links of
+  the search results. The list on the left shows the same label for each pod.
 
-- **A proposed fix, when there is one.** Under the pod's panels: what to change, why, the risk, the reviewer's verdict with
-  its reasons, and an **Approve** button that is on only for a proposal the reviewer passed. Approving shows the command,
-  with a Copy button. See "Proposals and approval" below.
+- **A proposed fix, when there is one.** It is part of the timeline: the remediator's step gives why and the risk, the
+  reviewer's step its verdict and reasons, and your step has the **Approve** button, on only for a proposal the reviewer
+  passed. Approving shows the command, with a Copy button. See "Proposals and approval" below.
 - **No result.** A task an agent took and gave up on, which the board still calls in progress, is shown as "no result",
   with a filter of its own, and not as working. Only the task the run is on is working. This covers the remediator's and the
   reviewer's tasks too: they are steps in a pod's pipeline and count in its tasks, so a pod is not done while a proposal is
