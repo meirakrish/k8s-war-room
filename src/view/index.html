@@ -421,76 +421,124 @@
         margin-top: 4px;
         overflow-wrap: anywhere;
       }
-      .steps {
-        display: flex;
-        gap: 8px;
-        margin: 14px 0 18px;
-      }
-      .step {
-        flex: 1;
-        padding-top: 8px;
-        border-top: 3px solid var(--line);
-        color: var(--muted);
-        font-size: 12px;
-      }
-      .step b {
-        display: block;
-        color: var(--text);
-        font-size: 13px;
-        font-weight: 540;
-      }
-      .step.done {
-        border-top-color: var(--done);
-      }
-      .step.working {
-        border-top-color: var(--work);
-      }
-      .step.waiting {
-        border-top-color: var(--open);
-      }
-      .step.stalled {
-        border-top-color: var(--bad);
-      }
-      .meta {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 8px 18px;
-        margin-bottom: 14px;
-      }
-      .meta div {
-        display: flex;
-        align-items: baseline;
-        gap: 6px;
-      }
-      .meta b {
-        font-size: 13px;
-        font-weight: 400;
-      }
-      .panel,
-      .proposal {
-        background: var(--panel);
+      /* ---------- the suggested fix, and the timeline below it ---------- */
+      .answer {
         border: 1px solid var(--line);
         border-radius: 12px;
+        background: var(--panel);
         padding: 14px 20px;
-        margin-bottom: 12px;
-        min-width: 0;
+        margin: 14px 0 20px;
       }
-      .panel.hypothesis {
-        border: 1px dashed var(--open);
-        background: var(--open-soft);
+      .answer b {
+        display: block;
+        font-size: 19px;
+        font-weight: 540;
+        overflow-wrap: anywhere;
       }
-      .panel-head,
-      .proposal-head {
+      .answer.act {
+        border-color: var(--accent);
+      }
+      .answer.done {
+        border-color: var(--done);
+      }
+      .answer.manual {
+        border-color: var(--open);
+      }
+      .tl {
+        display: flex;
+        gap: 14px;
+        --c: var(--line);
+      }
+      .tl.done {
+        --c: var(--done);
+      }
+      .tl.working {
+        --c: var(--work);
+      }
+      .tl.waiting {
+        --c: var(--muted);
+      }
+      .tl.stalled {
+        --c: var(--bad);
+      }
+      .tl.yours {
+        --c: var(--accent);
+      }
+      .rail {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 4px;
+        flex: none;
+      }
+      .dot-n {
+        width: 28px;
+        height: 28px;
+        border-radius: 50%;
+        border: 2px solid var(--c);
         display: flex;
         align-items: center;
-        gap: 8px;
-        margin-bottom: 8px;
+        justify-content: center;
+        font-size: 13px;
+        font-weight: 630;
       }
-      .panel-head b,
-      .proposal-head b {
+      .rail::after {
+        content: "";
+        width: 2px;
+        flex: 1;
+        background: var(--line);
+      }
+      .tl:last-child .rail::after {
+        display: none;
+      }
+      .tl-body {
+        flex: 1;
+        min-width: 0;
+        padding-bottom: 18px;
+        overflow-wrap: anywhere;
+      }
+      .tl-who {
+        font-size: 12px;
+        font-weight: 630;
+        color: var(--muted);
+      }
+      .tl-what {
         font-size: 15px;
-        font-weight: 540;
       }
+      .tl .fields {
+        margin-top: 8px;
+      }
+      .tl.hypothesis .tl-body {
+        border: 1px dashed var(--open);
+        background: var(--open-soft);
+        border-radius: 10px;
+        padding: 10px 14px;
+        margin-bottom: 14px;
+      }
+      .pill.act {
+        background: var(--accent-soft);
+        color: var(--accent);
+        border: 1px solid var(--accent);
+      }
+      .pill.manual {
+        background: var(--open-soft);
+        color: var(--open);
+      }
+      .pill.busy {
+        background: var(--work-soft);
+        color: var(--work);
+      }
+      .item .pill {
+        align-self: flex-start;
+      }
+      /* the list shows two lines of a pod's resolution; the card shows all of it */
+      .item small {
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+        overflow: hidden;
+      }
+
       .pill {
         font-size: 11px;
         font-weight: 540;
@@ -581,26 +629,6 @@
         overflow-wrap: anywhere;
       }
 
-      /* a proposal for a pod: the fix the remediator suggests, the reviewer's verdict, and the approval */
-      .proposal {
-        border-color: var(--line);
-      }
-      .proposal.awaiting_review {
-        border-style: dashed;
-      }
-      .proposal.ready {
-        border-color: var(--accent);
-        background: var(--accent-soft);
-      }
-      .proposal.blocked {
-        border-color: var(--bad);
-      }
-      .proposal.approved {
-        border-color: var(--done);
-      }
-      .proposal.manual {
-        border-style: dotted;
-      }
       .review {
         border-left: 3px solid var(--line);
         padding-left: 10px;
@@ -722,19 +750,6 @@
         return node;
       }
 
-      const AGENT = {
-        logs: "Logs",
-        events: "Events",
-        web: "Web lookup",
-        remediator: "Remediator",
-        reviewer: "Reviewer",
-      };
-      const STATE_WORD = { waiting: "waiting", working: "working", stalled: "no result", done: "done" };
-      const PENDING_NOTE = {
-        working: "Working on it…",
-        waiting: "Waiting for its turn.",
-        stalled: "The agent took this task and gave up: it delivered no result.",
-      };
       const FILTERS = [
         ["all", "All"],
         ["waiting", "Waiting"],
@@ -826,9 +841,9 @@
         const chips = others.slice(0, CHIPS);
         const current = others.find((scope) => scope.key === selected);
         if (current && !chips.includes(current)) chips[CHIPS - 1] = current;
-        const nodes = [chipButton("All " + all.open, selected === "all", () => choose("all"))];
+        const nodes = [chipButton("All · " + all.badge, selected === "all", () => choose("all"))];
         chips.forEach((scope) =>
-          nodes.push(chipButton(scope.label + " " + scope.open, scope.key === selected, () => choose(scope.key))),
+          nodes.push(chipButton(scope.label + " · " + scope.badge, scope.key === selected, () => choose(scope.key))),
         );
         const rest = others.length - chips.length;
         if (rest > 0) {
@@ -862,7 +877,7 @@
             row.append(
               el("span", "dot" + (scope.tone === "bad" ? "" : " ok")),
               el("span", "name", scope.label),
-              el("span", "count", String(scope.open)),
+              el("span", "count", scope.badge),
             );
             row.addEventListener("click", () => choose(scope.key));
             return row;
@@ -902,9 +917,12 @@
         const reason = reasonOf(pod);
         const line = el("small");
         line.append(el("span", "tag" + (amber(reason) ? " amber" : ""), reason));
-        const restarts = pod.restarts ? pod.restarts + " restarts · " : "";
-        line.append(document.createTextNode(restarts + (STATE_WORD[pod.state] || pod.state)));
-        button.append(el("span", "n mono", pod.pod), line);
+        line.append(document.createTextNode(pod.resolution.title));
+        button.append(
+          el("span", "n mono", pod.pod),
+          line,
+          el("span", "pill " + pod.resolution.tone, pod.resolution.label),
+        );
         button.addEventListener("click", () => {
           selectedPod = podKey(pod);
           renderPods();
@@ -912,37 +930,28 @@
         return button;
       }
 
-      /* ---------- a pod's card ---------- */
+      /* ---------- a pod's card: what to do, then how the team got there ---------- */
       function field(parent, label, value, className) {
         const box = el("div");
         box.append(el("div", "label", label), el("div", "value " + (className || ""), value));
         parent.append(box);
       }
 
-      function panel(task) {
-        const hypothesis = task.kind === "hypothesis";
-        const box = el("section", "panel" + (hypothesis ? " hypothesis" : ""));
-        const head = el("div", "panel-head");
-        head.append(
-          el("b", "", AGENT[task.agent] || task.agent),
-          // A hypothesis comes from a web search that nobody has checked against this cluster, so it is called that.
-          hypothesis
-            ? el("span", "pill unverified", "unverified")
-            : el("span", "pill " + task.status, STATE_WORD[task.status]),
-        );
-        box.append(head);
+      function disclosure(key, summary, content) {
+        const details = el("details");
+        details.open = opened.has(key);
+        details.addEventListener("toggle", () => (details.open ? opened.add(key) : opened.delete(key)));
+        details.append(el("summary", "", summary), content);
+        return details;
+      }
 
+      // What a task's step has to show under its one line.
+      function taskFields(task) {
         const fields = el("div", "fields");
         if (task.kind === "finding") {
-          field(fields, "Cause", task.cause, "strong");
           field(fields, "Not visible", task.notVisible, "muted");
-          const details = el("details");
-          details.open = opened.has(task.id);
-          details.addEventListener("toggle", () => (details.open ? opened.add(task.id) : opened.delete(task.id)));
-          details.append(el("summary", "", "Evidence"), el("pre", "mono", task.evidence));
-          fields.append(details);
-        } else if (hypothesis) {
-          field(fields, "The sources suggest", task.explanation);
+          fields.append(disclosure(task.id, "Evidence", el("pre", "mono", task.evidence)));
+        } else if (task.kind === "hypothesis") {
           field(fields, "Not verified", task.notVerified, "muted");
           const sources = el("div", "sources");
           task.links.forEach((href, index) => {
@@ -955,31 +964,14 @@
             row.append(el("span", "", index + 1 + "."), link);
             sources.append(row);
           });
-          const box2 = el("div");
-          box2.append(el("div", "label", "Sources"), task.links.length ? sources : el("div", "value muted", "none"));
-          fields.append(box2);
-        } else {
-          fields.append(el("div", "value muted", PENDING_NOTE[task.status] || "Waiting for its turn."));
+          const box = el("div");
+          box.append(el("div", "label", "Sources"), task.links.length ? sources : el("div", "value muted", "none"));
+          fields.append(box);
         }
-        box.append(fields);
-        return box;
-      }
-
-      function metaItem(label, value) {
-        const item = el("div");
-        item.append(el("span", "label", label), el("b", "mono", value));
-        return item;
+        return fields;
       }
 
       /* ---------- a pod's proposal ---------- */
-      const PROPOSAL_STATE = {
-        awaiting_review: "waiting for review",
-        blocked: "blocked",
-        ready: "ready to approve",
-        approved: "approved",
-        manual: "manual",
-      };
-
       async function approve(proposal) {
         approving.add(proposal.id);
         delete approvalError[proposal.id];
@@ -1015,38 +1007,31 @@
         renderPods();
       }
 
-      function proposalPanel(proposal) {
-        const box = el("section", "proposal " + proposal.state);
-        const head = el("div", "proposal-head");
-        head.append(el("b", "", "Proposed fix"), el("span", "pill " + proposal.state, PROPOSAL_STATE[proposal.state]));
-        box.append(head);
-
+      function remediatorFields(proposal) {
         const fields = el("div", "fields");
-        field(fields, "Summary", proposal.summary, "strong");
-        field(fields, "Change", proposal.change, "mono");
         field(fields, "Reason", proposal.reason);
         field(fields, "Risk", proposal.risk, "muted");
-        box.append(fields);
+        return fields;
+      }
 
-        if (proposal.review) {
-          const review = el("div", "review " + proposal.review.verdict);
-          const label = proposal.review.verdict === "block" ? "Reviewer: block" : "Reviewer: ok";
-          field(review, label, proposal.review.reasons);
-          const details = el("details");
-          details.open = opened.has(proposal.id + ":checked");
-          details.addEventListener("toggle", () =>
-            details.open ? opened.add(proposal.id + ":checked") : opened.delete(proposal.id + ":checked"),
-          );
-          details.append(el("summary", "", "What the reviewer checked"), el("pre", "", proposal.review.checked));
-          review.append(details);
-          box.append(review);
-        }
+      function reviewFields(proposal) {
+        const review = el("div", "review " + proposal.review.verdict);
+        const label = proposal.review.verdict === "block" ? "Reviewer: block" : "Reviewer: ok";
+        field(review, label, proposal.review.reasons);
+        const checked = el("pre", "", proposal.review.checked);
+        review.append(disclosure(proposal.id + ":checked", "What the reviewer checked", checked));
+        return review;
+      }
 
+      // The engineer's step: the button, and the command once there is one.
+      function approval(proposal) {
+        const box = el("div");
         const actions = el("div", "actions");
         const button = el("button", "btn", approving.has(proposal.id) ? "Approving…" : "Approve and show command");
         button.disabled = !proposal.canApprove || !approvalToken || approving.has(proposal.id);
         button.addEventListener("click", () => approve(proposal));
-        actions.append(button, el("span", "value muted", proposal.note));
+        if (proposal.state === "ready") actions.append(button);
+        actions.append(el("span", "value muted", proposal.note));
         box.append(actions);
         if (proposal.canApprove && !approvalToken) {
           box.append(
@@ -1068,45 +1053,36 @@
         return box;
       }
 
+      function timelineStep(step, index, pod) {
+        const task = pod.tasks.find((candidate) => candidate.id === step.taskId);
+        const hypothesis = task && task.kind === "hypothesis";
+        const item = el("div", "tl " + step.state + (hypothesis ? " hypothesis" : ""));
+        const rail = el("div", "rail");
+        rail.append(el("span", "dot-n", step.state === "done" ? "✓" : String(index + 1)));
+        const body = el("div", "tl-body");
+        body.append(el("div", "tl-who", step.who), el("div", "tl-what", step.what));
+        if (step.detail) body.append(el("div", "value muted", step.detail));
+        if (task) body.append(taskFields(task));
+        const { proposal } = pod;
+        if (proposal && task && task.kind === "proposal") body.append(remediatorFields(proposal));
+        if (proposal && proposal.review && task && task.kind === "review") body.append(reviewFields(proposal));
+        if (proposal && step.who === "You") body.append(approval(proposal));
+        item.append(rail, body);
+        return item;
+      }
+
       function detail(pod) {
         const box = el("div");
-        const reason = reasonOf(pod);
-        box.append(el("div", "crumb", pod.namespace + " / pod"));
-        const title = el("h1", "", pod.pod);
-        box.append(title);
-        const tagRow = el("div");
-        tagRow.append(el("span", "tag" + (amber(reason) ? " amber" : ""), reason));
+        box.append(el("div", "crumb", pod.namespace + " / pod"), el("h1", "", pod.pod));
         const checked = el("p", "", runData.header.checked);
         checked.id = "checked";
-        box.append(tagRow, checked);
+        box.append(checked);
 
-        const steps = el("div", "steps");
-        pod.steps.forEach((step) => {
-          const item = el("div", "step " + step.status);
-          item.append(
-            el("b", "", AGENT[step.label] || step.label),
-            document.createTextNode(STATE_WORD[step.status] || step.status),
-          );
-          steps.append(item);
-        });
-        box.append(steps);
+        const answer = el("section", "answer " + pod.resolution.tone);
+        answer.append(el("div", "label", pod.resolution.label), el("b", "", pod.resolution.title));
+        box.append(answer);
 
-        const done = pod.tasks.filter((task) => task.status === "done").length;
-        const meta = el("div", "meta");
-        meta.append(
-          metaItem("Restarts", pod.restarts === undefined ? "–" : String(pod.restarts)),
-          metaItem("Exit code", pod.exitCode === undefined ? "none" : String(pod.exitCode)),
-        );
-        if (pod.lastReason && pod.lastReason !== reason) meta.append(metaItem("Last reason", pod.lastReason));
-        meta.append(metaItem("Tasks", done + " / " + pod.tasks.length));
-        box.append(meta);
-
-        // A delivered proposal and a delivered verdict are drawn as the pod's proposal, so they get no task panel. A remediator
-        // or a reviewer task that has not delivered, or got no result, does, like any other.
-        pod.tasks
-          .filter((task) => task.kind !== "proposal" && task.kind !== "review")
-          .forEach((task) => box.append(panel(task)));
-        if (pod.proposal) box.append(proposalPanel(pod.proposal));
+        pod.timeline.forEach((step, index) => box.append(timelineStep(step, index, pod)));
         return box;
       }
 

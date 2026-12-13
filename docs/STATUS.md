@@ -23,24 +23,38 @@ Triage (code) ──tasks──▶ board (board-mcp) ◀──findings── Log
 
 | Done                                                                                          | Not done                                                           |
 | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| Cluster tools: `list_pods`, `pod_logs`, `get_events` (read-only, input checked)               | Board in SQLite (postponed, see decisions)                         |
-| Skills: loader, `load_skill`, runbooks `oomkilled`, `image-pull-error`, `crashloop-app-error` | Evaluation and chaos runs (Phase D, deliberately last)             |
+| Cluster tools: `list_pods`, `pod_logs`, `get_events` (read-only, input checked)               | Agents working in parallel                                         |
+| Skills: loader, `load_skill`, runbooks `oomkilled`, `image-pull-error`, `crashloop-app-error` | Chaos runs, and comparing models                                   |
 | Board: tasks and posts, in memory, served by `board-mcp` over stdio                           | Tuning the web agent's prompt (see the web agent)                  |
 | Agents: Triage (code), Logs, Events, with `submit_finding` and one retry                      | Applying an approved fix from the project (deliberately not built) |
 | Live view: cluster panel, namespace picker, one card for each pod (see below)                 |                                                                    |
 | Scan of every non-system namespace onto one board (`listNamespaces`, `scanNamespaces`)        |                                                                    |
 | Web agent: lookup tasks made by code, a fixed-query Brave search, `submit_hypothesis`         |                                                                    |
 | Phase C: Remediator, Reviewer, the approval endpoint and the proposal panel (see below)       |                                                                    |
+| Board saved in SQLite, one file for each run; `--list-runs`, `--replay`                       |                                                                    |
+| Evaluation harness (`pnpm eval`), with baseline runs                                          |                                                                    |
+| Page: a timeline for each pod, with what to do on top                                         |                                                                    |
 
-1023 tests, none of which needs a cluster, a model or a network. CI runs typecheck, format check and tests on Node 22 and 24.
+1238 tests, none of which needs a cluster, a model or a network. CI runs typecheck, format check and tests on Node 22 and 24.
 
 ## Order of work
 
-1. **SQLite** for the board, when something has to survive a restart. Approvals are now the strongest reason: an approval
-   lives in memory and is gone when the script stops.
-2. **Phase D, last**: an evaluation script that runs the team several times and counts, per pod, whether the task closed
-   with the right cause, and whether the proposals are right; then chaos runs with new kinds of breakage. All prompts and
-   runbooks were tuned on the same few pods, so this is where we find out how general they are.
+1. **Agents in parallel.** Run one agent's tasks together, keeping the agents in order. First measure whether Ollama serves
+   requests at the same time (`OLLAMA_NUM_PARALLEL`), or there is nothing to gain. The page must then track a set of
+   running tasks, not the single `runningTaskId`.
+2. **Evaluation:** the items under "Where evaluation and web tuning stand", then chaos runs with new kinds of breakage.
+
+## The page, third version: a timeline
+
+The second version did not make clear how a task was progressing or what the suggested fix was. Three mockups were
+compared (timeline, answer first, live board) and the timeline was chosen.
+
+- **Each pod says what it needs:** "Approve the fix", "Run the command", "Fix by hand", "Reviewing" or "In progress", on
+  its card and in the list.
+- **One step for each agent,** in order, then the engineer's step with the Approve button.
+- **The server writes the words** (`src/view/timeline.ts`, `addTimeline`), and the page only draws them.
+- **Limit:** a pod with no proposal stays "In progress" until the whole run ends, since a proposal could still come.
+- **Checked** on a saved run, in dark mode at 800 px. Not on a live run, in light mode or with an approval click.
 
 ## Phase C: proposals and approval (built, run once end to end)
 
@@ -285,20 +299,20 @@ it, but nobody has seen the request.
 
 ## Where things are
 
-| Path                     | What                                                                                                                                                                                                                                                                           |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `src/war-room.ts`        | the `pnpm war-room` script: starts the board and the view, runs Triage, then each model agent                                                                                                                                                                                  |
-| `src/args.ts`            | parses `--context` (required) and `--verbose` for both scripts                                                                                                                                                                                                                 |
-| `src/investigate.ts`     | the older single-agent version, kept for comparison (`pnpm investigate`)                                                                                                                                                                                                       |
-| `src/agents/`            | the loop, Triage (code), `scan.ts` (Triage for each namespace), the worker prompts (`logs.ts`, `events.ts`, `web.ts`, `remediator.ts`, `reviewer.ts`), `roster.ts` (the workers and their tools), the tasks code makes (`lookup.ts`, `remediation.ts`, `review.ts`), the retry |
-| `src/remediation/`       | `proposal.ts` (a proposal, its checks and its command), `tools.ts` (`propose_fix`), `review.ts` (`submit_review`, the verdict), `status.ts` (where a proposal stands, and the approval)                                                                                        |
-| `src/web/`               | `braveSearch`, the `web_search` tool, and `lookupQuery` (when to search, and for what)                                                                                                                                                                                         |
-| `src/board/`             | the `Board` interface, the memory board, the tools given to models, the terminal view                                                                                                                                                                                          |
-| `src/mcp/`               | `board-server.ts` (tools), `board-main.ts` (the process), `board-client.ts` (a `Board` over MCP)                                                                                                                                                                               |
-| `src/k8s/`               | `kubectl` wrapper, the three cluster tools, `namespaces.ts` (which to scan) and `cluster.ts` (version and nodes)                                                                                                                                                               |
-| `src/skills/`, `skills/` | the loader and `load_skill`; one folder per runbook                                                                                                                                                                                                                            |
-| `src/view/`              | the live view: `server.ts`, `approve.ts` (the approval request and its checks), `header.ts` (the cluster and run words), `pods.ts` (a card for each pod, and the namespaces), `proposals.ts` (a pod's proposal as the page draws it) and `index.html`                          |
-| `cluster/`               | the manifests: `healthy.yaml` and `broken.yaml` (shop), `billing.yaml` (a second namespace)                                                                                                                                                                                    |
+| Path                     | What                                                                                                                                                                                                                                                                                                   |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `src/war-room.ts`        | the `pnpm war-room` script: starts the board and the view, runs Triage, then each model agent                                                                                                                                                                                                          |
+| `src/args.ts`            | parses `--context` (required) and `--verbose` for both scripts                                                                                                                                                                                                                                         |
+| `src/investigate.ts`     | the older single-agent version, kept for comparison (`pnpm investigate`)                                                                                                                                                                                                                               |
+| `src/agents/`            | the loop, Triage (code), `scan.ts` (Triage for each namespace), the worker prompts (`logs.ts`, `events.ts`, `web.ts`, `remediator.ts`, `reviewer.ts`), `roster.ts` (the workers and their tools), the tasks code makes (`lookup.ts`, `remediation.ts`, `review.ts`), the retry                         |
+| `src/remediation/`       | `proposal.ts` (a proposal, its checks and its command), `tools.ts` (`propose_fix`), `review.ts` (`submit_review`, the verdict), `status.ts` (where a proposal stands, and the approval)                                                                                                                |
+| `src/web/`               | `braveSearch`, the `web_search` tool, and `lookupQuery` (when to search, and for what)                                                                                                                                                                                                                 |
+| `src/board/`             | the `Board` interface, the memory board, the tools given to models, the terminal view                                                                                                                                                                                                                  |
+| `src/mcp/`               | `board-server.ts` (tools), `board-main.ts` (the process), `board-client.ts` (a `Board` over MCP)                                                                                                                                                                                                       |
+| `src/k8s/`               | `kubectl` wrapper, the three cluster tools, `namespaces.ts` (which to scan) and `cluster.ts` (version and nodes)                                                                                                                                                                                       |
+| `src/skills/`, `skills/` | the loader and `load_skill`; one folder per runbook                                                                                                                                                                                                                                                    |
+| `src/view/`              | the live view: `server.ts`, `approve.ts` (the approval request and its checks), `header.ts` (the cluster and run words), `pods.ts` (a card for each pod, and the namespaces), `timeline.ts` (a pod's steps and what it needs), `proposals.ts` (a pod's proposal as the page draws it) and `index.html` |
+| `cluster/`               | the manifests: `healthy.yaml` and `broken.yaml` (shop), `billing.yaml` (a second namespace)                                                                                                                                                                                                            |
 
 ## Things that are easy to trip over
 
@@ -328,7 +342,7 @@ from `main`, and open a pull request. CI runs on pull requests.
 - The board is kept in one SQLite file per run in `runs/` (`node:sqlite`, WAL, one file named by start time); `board-mcp` takes the
   path as its argument. The run's header information is saved in the same file, through a second connection from the script.
 - `--list-runs` and `--replay <file>` need no cluster, model or context. A replayed run opens the file read-only and refuses approvals (409).
-- Not done: a picker for earlier runs on the page (the UI session).
+- Not done: a picker for earlier runs on the page.
 
 ## Pod logs from all containers (branch `pod-logs-all-containers`)
 
@@ -360,4 +374,18 @@ from `main`, and open a pull request. CI runs on pull requests.
   gateway, ledger, payments and notifier: adjust them after the first real runs.
 - `pnpm eval --runs N --context <name>` runs `war-room` N times (with `--no-open --exit-when-done`; each run is saved in
   `runs/`), then reports. `pnpm eval --score runs/a.db runs/b.db` reports on saved runs.
-- Not done: a real evaluation run (it takes N full runs of the local model); comparing models; chaos runs.
+- Not done: comparing models; chaos runs.
+
+## Where evaluation and web tuning stand (end of day)
+
+- **Baseline and re-evals** (5 runs each, `pnpm eval`): every check passes 5/5 except gateway's `hypothesis`, which is 0/5. With the three
+  new skills (probe-failure, unschedulable, missing-config) and 11 pods, still the same. The checks are keyword based, so the scores
+  saturate: they guard against regressions more than they measure quality.
+- **A prompt line that failed:** "be specific, use the words the results use" did not move gateway and made `noFix` fall from 5/5 to
+  1/5 (the model wrote "missing chown commands" as a cause). It was taken back. `noFix` also counts a cause mention of `chown` as a fix.
+- **Why gateway's hypothesis is 0/5:** the model is shown only 3 Brave results (`MAX_RESULTS` in `src/web/tools.ts`), and their snippets
+  are all about ownership and permissions. "Non-root" is in results #4, #6, #10 and #11 of 20, which it never sees.
+- **Next, when there is time:** try `MAX_RESULTS = 6` (the links the code attaches are the first three: that rule and its test change)
+  and run 5 evaluation runs; watch `noFix`. Other open items: give restarting pods an events task so `probe-failure` can be confirmed;
+  `commandCouldFix` treats any exit code 137 as a memory kill, even without `OOMKilled`; stricter checks and a model comparison.
+- `runs/` keeps the saved runs in folders (`baseline`, `after-prompt`, `one-run`); it is not tracked.

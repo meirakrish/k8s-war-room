@@ -33,14 +33,19 @@ describe("the page (src/view/index.html)", () => {
     expect(page).toMatch(/\.pill\.stalled/);
   });
 
-  it("names the remediator and the reviewer, in a card's steps and when one of them has not delivered", () => {
-    expect(page).toContain("Remediator");
-    expect(page).toContain("Reviewer");
+  it("draws each pod's timeline and resolution as the server wrote them", () => {
+    expect(page).toContain("pod.timeline");
+    expect(page).toContain("pod.resolution");
   });
 
-  it("draws no task panel for a delivered proposal or a delivered verdict: the proposal panel is for them", () => {
+  it("draws a proposal and a verdict inside their own steps of the timeline", () => {
     expect(page).toMatch(/"proposal"/);
     expect(page).toMatch(/"review"/);
+  });
+
+  it("says what a namespace's number means, instead of a bare open count", () => {
+    expect(page).not.toMatch(/scope\.open\b\)|\+ all\.open/);
+    expect(page).toContain("scope.badge");
   });
 
   it("opens a source link without sharing the page, in a new tab", () => {

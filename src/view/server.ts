@@ -5,6 +5,7 @@ import { cookieValue, isOwnHost, sameSecret, SESSION_COOKIE, sessionCookie } fro
 import { describeRun, type RunInfo } from "./header.ts";
 import { proposalStatuses } from "../remediation/status.ts";
 import { buildPodViews, summarizeScopes } from "./pods.ts";
+import { addTimeline } from "./timeline.ts";
 import { attachProposals, lockProposals } from "./proposals.ts";
 import http from "node:http";
 import { fileURLToPath } from "node:url";
@@ -96,7 +97,8 @@ export const startViewServer = async (
             proposalStatuses(tasks, posts, run.context),
           );
           // a saved run, shown again, cannot be approved
-          const pods = board.readOnly ? lockProposals(attached) : attached;
+          const shown = board.readOnly ? lockProposals(attached) : attached;
+          const pods = shown.map((pod) => addTimeline(pod, { finished: run.status === "finished" }));
           const scopes = summarizeScopes(
             pods,
             run.scans.map((scan) => scan.namespace),
