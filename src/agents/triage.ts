@@ -12,14 +12,19 @@ const MAX_TEXT = 500;
 const isUnhealthy = (pod: PodSummary): boolean =>
   pod.phase !== "Succeeded" && (pod.phase === "Pending" || pod.readyCount < pod.totalCount);
 
+/** The runtime could not start the program at all. It wrote no log, and the events hold the runtime's error. */
+const couldNotStart = (c: ContainerSummary): boolean =>
+  c.reason === "RunContainerError" || c.lastReason === "StartError";
+
 /** True if the container has run at least once, so it has logs to read. */
 const hasRun = (c: ContainerSummary): boolean =>
-  c.state === "running" || c.state === "terminated" || c.restartCount > 0 || c.lastReason !== undefined;
+  !couldNotStart(c) &&
+  (c.state === "running" || c.state === "terminated" || c.restartCount > 0 || c.lastReason !== undefined);
 
 /** Only the facts the cluster reported. A field it did not report is left out, never filled in. */
-function facts(c: ContainerSummary): string {
+function facts(c: ContainerSummary, label = "container"): string {
   const fields: [string, string | number | undefined][] = [
-    ["container", c.name],
+    [label, c.name],
     ["state", c.state],
     ["reason", c.reason],
     ["exit code", c.exitCode],
@@ -39,15 +44,18 @@ function facts(c: ContainerSummary): string {
  */
 export async function triage(board: Board, namespace: string, pods: readonly PodSummary[]): Promise<void> {
   for (const pod of pods.filter(isUnhealthy)) {
-    const broken = (pod.containers ?? []).filter((c) => !c.ready);
+    // While an init container has not finished, the others are only waiting for it: it is the one to report.
+    const init = pod.blockedInit;
+    const label = init ? "init container" : "container";
+    const broken = init ? [init] : (pod.containers ?? []).filter((c) => !c.ready);
     const ran = broken.filter(hasRun);
     const where = `Namespace: ${namespace}, Pod: ${pod.name}`;
 
     // For a pod that never started, the container's message holds the registry or runtime error.
     const known =
       ran.length > 0
-        ? ran.map(facts)
-        : broken.map((c) => [facts(c), c.message && `message: "${c.message}"`].filter(Boolean).join(", "));
+        ? ran.map((c) => facts(c, label))
+        : broken.map((c) => [facts(c, label), c.message && `message: "${c.message}"`].filter(Boolean).join(", "));
     const details = known.join("; ") || "no container status yet";
 
     // The Remediator needs a Deployment to name, so the owner is written into the task, after the phase.

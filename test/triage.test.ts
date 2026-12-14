@@ -145,3 +145,61 @@ describe("triage: the owner", () => {
     expect(tasks[0]!.description).toContain("restart count: 4");
   });
 });
+
+describe("triage: a program that could not be started", () => {
+  it("goes to the events agent, although the container has restarted, because there are no logs", async () => {
+    const board = createMemoryBoard();
+    const container = { name: "app", ready: false, state: "waiting", restartCount: 1 } as const;
+
+    await triage(board, "lab", [
+      {
+        name: "mailer-1",
+        phase: "Running",
+        readyCount: 0,
+        totalCount: 1,
+        containers: [{ ...container, reason: "RunContainerError", lastReason: "StartError", lastExitCode: 128 }],
+      },
+    ]);
+
+    expect((await board.listAllTasks()).map((t) => t.forAgent)).toEqual(["events"]);
+  });
+});
+
+describe("triage: a pod stuck on an init container", () => {
+  const status = (name: string, over: object) => ({ name, ready: false, restartCount: 0, state: {}, ...over });
+  const pod = summarizePods({
+    items: [
+      {
+        metadata: { name: "migrator-1" },
+        status: {
+          phase: "Pending",
+          initContainerStatuses: [
+            status("fetch", { ready: true, state: { terminated: { exitCode: 0 } } }),
+            status("migrate", {
+              restartCount: 2,
+              state: { waiting: { reason: "CrashLoopBackOff" } },
+              lastState: { terminated: { exitCode: 1, reason: "Error" } },
+            }),
+          ],
+          containerStatuses: [status("app", { state: { waiting: { reason: "PodInitializing" } } })],
+        },
+      },
+    ],
+  });
+
+  it("names the first init container that has not finished, and counts only the app containers", () => {
+    expect(pod[0]?.blockedInit?.name).toBe("migrate");
+    expect(pod[0]?.totalCount).toBe(1);
+  });
+
+  it("reports that init container to the logs agent, not the containers waiting for it", async () => {
+    const board = createMemoryBoard();
+
+    await triage(board, "lab", pod);
+
+    const [task] = await board.listAllTasks();
+    expect(task?.forAgent).toBe("logs");
+    expect(task?.description).toContain("init container: migrate");
+    expect(task?.description).not.toContain("PodInitializing");
+  });
+});

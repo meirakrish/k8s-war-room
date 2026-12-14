@@ -28,6 +28,11 @@ export interface PodSummary {
   readyCount: number;
   totalCount: number;
   containers?: ContainerSummary[];
+  /**
+   * The init container the pod is stuck on, if any. Init containers run one at a time before the others, so the first
+   * one that has not finished is what holds the pod. It is not counted in readyCount or totalCount.
+   */
+  blockedInit?: ContainerSummary;
 }
 
 interface RawState {
@@ -59,6 +64,7 @@ interface RawPod {
   status: {
     phase: string;
     containerStatuses?: RawContainerStatus[];
+    initContainerStatuses?: RawContainerStatus[];
   };
 }
 
@@ -83,59 +89,64 @@ function ownerOf(metadata: RawPod["metadata"]): PodOwner | undefined {
   return { kind: reference.kind, name: reference.name };
 }
 
+function summarizeContainer(y: RawContainerStatus): ContainerSummary {
+  let lastReason: string | undefined;
+  let lastExitCode: number | undefined;
+
+  let entry = Object.entries(y.state)[0];
+  if (!entry) throw new Error(`container ${y.name} has no state`);
+  const [state, details]: [string, RawState] = entry;
+
+  if (y.lastState) {
+    let lastEntry = Object.entries(y.lastState)[0];
+    if (lastEntry) {
+      const [, lastDetails]: [string, RawState] = lastEntry;
+      lastReason = lastDetails.reason;
+      lastExitCode = lastDetails.exitCode;
+    }
+  }
+
+  const cs: ContainerSummary = {
+    name: y.name,
+    state: state as PodState,
+    ready: y.ready,
+    restartCount: y.restartCount,
+  };
+
+  if (details.message) {
+    cs.message = truncateMiddle(details.message, MAX_MESSAGE_LENGTH);
+  }
+  if (typeof details.exitCode !== "undefined") {
+    cs.exitCode = details.exitCode;
+  }
+  if (details.reason) {
+    cs.reason = details.reason;
+  }
+
+  if (lastReason) {
+    cs.lastReason = lastReason;
+  }
+
+  if (typeof lastExitCode !== "undefined") {
+    cs.lastExitCode = lastExitCode;
+  }
+
+  return cs;
+}
+
+/** Finished well, or (for a sidecar, an init container that keeps running) ready. */
+const isDone = (y: RawContainerStatus): boolean => y.ready || y.state["terminated"]?.exitCode === 0;
+
 export const summarizePods = (podList: { items: RawPod[] }): PodSummary[] => {
   const xx = podList.items.map((x) => {
     const owner = ownerOf(x.metadata);
+    const init = x.status.initContainerStatuses?.find((y) => !isDone(y));
     return {
       name: x.metadata.name,
       phase: x.status.phase,
       ...(owner && { owner }),
-      containers: !x.status.containerStatuses
-        ? undefined
-        : x.status.containerStatuses.map((y) => {
-            let lastReason: string | undefined;
-            let lastExitCode: number | undefined;
-
-            let entry = Object.entries(y.state)[0];
-            if (!entry) throw new Error(`container ${y.name} has no state`);
-            const [state, details]: [string, RawState] = entry;
-
-            if (y.lastState) {
-              let lastEntry = Object.entries(y.lastState)[0];
-              if (lastEntry) {
-                const [, lastDetails]: [string, RawState] = lastEntry;
-                lastReason = lastDetails.reason;
-                lastExitCode = lastDetails.exitCode;
-              }
-            }
-
-            const cs: ContainerSummary = {
-              name: y.name,
-              state: state as PodState,
-              ready: y.ready,
-              restartCount: y.restartCount,
-            };
-
-            if (details.message) {
-              cs.message = truncateMiddle(details.message, MAX_MESSAGE_LENGTH);
-            }
-            if (typeof details.exitCode !== "undefined") {
-              cs.exitCode = details.exitCode;
-            }
-            if (details.reason) {
-              cs.reason = details.reason;
-            }
-
-            if (lastReason) {
-              cs.lastReason = lastReason;
-            }
-
-            if (typeof lastExitCode !== "undefined") {
-              cs.lastExitCode = lastExitCode;
-            }
-
-            return cs;
-          }),
+      ...(init && { blockedInit: summarizeContainer(init) }),
+      containers: !x.status.containerStatuses ? undefined : x.status.containerStatuses.map(summarizeContainer),
     };
   });
 
