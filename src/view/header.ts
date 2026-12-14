@@ -2,6 +2,7 @@
 // this is plain TypeScript that can be tested without a browser.
 import type { NamespaceScan } from "../agents/scan.ts";
 import type { ClusterInfo } from "../k8s/cluster.ts";
+import type { PodSpecs } from "../k8s/pod-specs.ts";
 
 export type RunStatus = "scanning" | "investigating" | "finished";
 
@@ -19,6 +20,10 @@ export interface RunInfo {
   taskIds?: string[] | undefined;
   /** One entry for each namespace Triage went through, in order. Empty until the scan is done. */
   scans: NamespaceScan[];
+  /** The containers of the unhealthy pods' Deployments, keyed `namespace/name`. */
+  workloads?: PodSpecs | undefined;
+  /** When each pod started, keyed `namespace/name`. */
+  podStarts?: Record<string, string> | undefined;
   /** The cluster's version and nodes. Absent until the cluster has been asked. */
   cluster?: ClusterInfo | undefined;
 }

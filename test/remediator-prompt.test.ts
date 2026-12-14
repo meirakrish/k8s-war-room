@@ -9,10 +9,10 @@ describe("remediatorSystemPrompt", () => {
     expect(prompt).toContain("propose_fix");
   });
 
-  it("says it only proposes: it cannot change the cluster, and nothing happens until a person approves", () => {
+  it("says it only proposes: it cannot change the cluster, and nothing happens until a person runs it", () => {
     expect(prompt).toMatch(/propos/i);
     expect(prompt).toMatch(/cannot (change|apply)|never (change|apply)|only propose/i);
-    expect(prompt).toMatch(/approv/i);
+    expect(prompt).toMatch(/person runs/i);
   });
 
   it("says to read the workload before proposing, so the image and the limit are real", () => {

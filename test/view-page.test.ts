@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { describeTeam } from "../src/agents/team.ts";
+import { loadSkills } from "../src/skills/loader.ts";
 
 // The page runs in a browser, and the project has no browser test tools, so these only check what can go wrong
 // quietly: the page reads the pods and the run, draws everything as text, and styles a hypothesis apart from a finding.
@@ -16,8 +18,17 @@ describe("the page (src/view/index.html)", () => {
     expect(page).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
   });
 
-  it("has a place for the cluster, the namespaces, the summary, the filters and the pods", () => {
-    for (const id of ["ctx", "version", "nodecount", "headline", "nav", "stats", "seg", "search", "pods", "state"]) {
+  it("has a place for the info, the problems, the skills and the pods", () => {
+    for (const id of [
+      "info-open",
+      "problems-open",
+      "skills-open",
+      "tools-open",
+      "agents-open",
+      "pods",
+      "state",
+      "page",
+    ]) {
       expect(page).toContain(`id="${id}"`);
     }
   });
@@ -27,8 +38,7 @@ describe("the page (src/view/index.html)", () => {
     expect(page).toMatch(/unverified/i);
   });
 
-  it("calls a task that got no result by that name, with a filter of its own, and not working", () => {
-    expect(page).toMatch(/no result/i);
+  it("calls a task that got no result by that name, with a look of its own, and not working", () => {
     expect(page).toMatch(/stalled/);
     expect(page).toMatch(/\.pill\.stalled/);
   });
@@ -43,16 +53,11 @@ describe("the page (src/view/index.html)", () => {
     expect(page).toMatch(/"review"/);
   });
 
-  it("says what a namespace's number means, instead of a bare open count", () => {
-    expect(page).not.toMatch(/scope\.open\b\)|\+ all\.open/);
-    expect(page).toContain("scope.badge");
-  });
-
   it("opens a source link without sharing the page, in a new tab", () => {
     expect(page).toContain("noopener noreferrer");
   });
 
-  it("keeps the chosen namespace in the address, so a reload shows the same one", () => {
+  it("keeps what is shown in the address, so a reload shows the same", () => {
     expect(page).toContain("location.hash");
     expect(page).toContain("replaceState");
   });
@@ -61,39 +66,7 @@ describe("the page (src/view/index.html)", () => {
     expect(page).toMatch(/Not connected/);
   });
 
-  // ---- proposals and approval ----
-
-  it("reads this run's token from the address, sends it in the x-approval-token header, and sends nothing without it", () => {
-    expect(page).toMatch(/URLSearchParams|searchParams/);
-    expect(page).toContain("token");
-    expect(page).toMatch(/x-approval-token/i);
-  });
-
-  it("takes the token out of the address bar once it has it, so it does not stay in the history or a copied link", () => {
-    expect(page).toMatch(/replaceState/);
-    expect(page).toMatch(/searchParams\.delete|delete\(["']token["']\)|location\.pathname/);
-  });
-
-  it("does not put the token anywhere the page keeps for later, such as local storage or a cookie", () => {
-    expect(page).not.toMatch(/localStorage|document\.cookie/);
-  });
-
-  it("says how to get the token when the page has none, such as after a reload: open the link the terminal printed", () => {
-    expect(page).toMatch(/terminal/i);
-  });
-
-  it("approves with a POST to /api/approve, as JSON, with the proposal's id", () => {
-    expect(page).toContain("/api/approve");
-    expect(page).toMatch(/method:\s*["']POST["']/);
-    expect(page).toMatch(/application\/json/);
-    expect(page).toContain("proposalTask");
-  });
-
-  it("has an Approve button that is off unless the server says the proposal can be approved", () => {
-    expect(page).toMatch(/Approve/);
-    expect(page).toMatch(/canApprove/);
-    expect(page).toMatch(/disabled/);
-  });
+  // ---- proposals ----
 
   it("shows the reviewer's verdict and its reasons, and calls a block a block", () => {
     expect(page).toMatch(/review/i);
@@ -107,18 +80,25 @@ describe("the page (src/view/index.html)", () => {
     expect(page).toMatch(/Copy/);
   });
 
-  it("says what went wrong when an approval is refused, instead of doing nothing", () => {
-    expect(page).toMatch(/\.error|error/);
-    expect(page).toMatch(/response\.ok|res\.ok/);
-  });
-
-  it("styles a proposal's states: waiting, blocked, ready and approved", () => {
-    for (const state of ["awaiting_review", "blocked", "ready", "approved"]) {
+  it("styles a proposal's states: waiting, blocked and ready", () => {
+    for (const state of ["awaiting_review", "blocked", "ready"]) {
       expect(page).toContain(state);
     }
   });
 
   it("does not build the command itself: it draws the one the server sends", () => {
     expect(page).not.toMatch(/kubectl --context|set resources|set image/);
+  });
+});
+
+describe("the page's list headings", () => {
+  it("name every skill, tool and agent, so none falls under Other", () => {
+    const { agents, tools } = describeTeam();
+    const skills = loadSkills(new URL("../skills", import.meta.url).pathname);
+    const groups = page.slice(page.indexOf("const GROUPS"), page.indexOf("function grouped"));
+
+    for (const { name } of [...agents, ...tools, ...skills]) {
+      expect(groups).toContain(`"${name}"`);
+    }
   });
 });

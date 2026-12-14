@@ -469,3 +469,15 @@ describe("startViewServer: what the run is now", () => {
     expect(server.current().status).toBe("scanning");
   });
 });
+
+describe("startViewServer: GET /api/skills", () => {
+  it("lists the skills it was given", async () => {
+    const skills = [{ name: "oomkilled", description: "Use when killed", body: "# Steps" }];
+    const server = await startViewServer(createMemoryBoard(), 0, undefined, skills);
+
+    const response = await fetch(`${server.url}/api/skills`);
+
+    expect(await response.json()).toEqual({ skills });
+    await server.close();
+  });
+});

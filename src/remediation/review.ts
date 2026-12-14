@@ -64,7 +64,7 @@ export const submitReviewTool = (_opts: {
       name: "submit_review",
       description:
         "Delivers your verdict on the proposal and completes your task. Call it once, after you have read the workload. " +
-        "verdict is ok or block. A block stops the proposal: it cannot be approved. Give your reasons, quoting what you saw, " +
+        "verdict is ok or block. A block stops the proposal: it gets no command. Give your reasons, quoting what you saw, " +
         "and say what you checked.",
       schema: reviewSchema,
     },

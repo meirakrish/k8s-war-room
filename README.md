@@ -8,12 +8,12 @@ For example, `checkout` shows `Error` and its logs say `DATABASE_URL is not set`
 `CrashLoopBackOff` but was really `OOMKilled`, which only the last termination state reveals.
 
 k8s-war-room does that investigation with a team of agents. It hands the engineer the likely cause and the evidence for
-it. The goal is to also propose a fix, with nothing changing in the cluster until the engineer approves it.
+it. The goal is to also propose a fix, with nothing changing in the cluster unless the engineer runs it.
 
 **Where it stands:** the investigation works, with agents that communicate through a board served over MCP. It scans
 every namespace of the cluster that is not a system one. When the logs show an error that needs explaining, a web agent searches for it and posts what the results suggest. For a
-pod that a Deployment owns, a remediator proposes a fix, a reviewer can block it, and the engineer approves it on the page
-to see the command. **Nothing in the project ever changes the cluster**: the engineer copies the command and runs it.
+pod that a Deployment owns, a remediator proposes a fix, a reviewer can block it, and the page shows the
+command for a fix the reviewer passed. **Nothing in the project ever changes the cluster**: the engineer copies the command and runs it.
 There is no agent framework: the agent loop is written by hand ([src/agents/loop.ts](src/agents/loop.ts)).
 
 ## Running it
@@ -64,35 +64,22 @@ second request waits in a queue. `node scripts/parallel-probe.ts` shows which of
 
 ### Watching a run
 
-`pnpm war-room` **opens the live view in your browser** when it starts, and prints the same link,
-<http://127.0.0.1:5555/?token=...>. The token in it is this run's secret, and approving a proposal needs it. The page takes
-the token out of the address bar as soon as it has it, and keeps it in memory only. A session cookie (HttpOnly and
-SameSite=Strict, so neither the page's script nor another site can use it) brings the token back when you reload, so a
-reload keeps working. A new tab, another browser, or the next run needs the link from the terminal.
+`pnpm war-room` **opens the live view in your browser** when it starts, and prints the same link, <http://127.0.0.1:5555>.
 
 To not open a browser, pass `--no-open` or set `WAR_ROOM_OPEN=0` (in `.env`, for example). If no browser can be opened, the
 script says so and the link is in the terminal.
 
-- **Cluster panel (top left).** The kubectl context, the model, the Kubernetes version and how many nodes are ready. The
-  version and nodes are read from the cluster with two read-only calls, and if one cannot be read, for lack of permission
-  for example, the panel says so and shows the rest.
-- **Namespaces.** "All namespaces" first, then each namespace that was scanned, with a badge: `N open`, `all done`, or
-  `no issues` for one with no unhealthy pods. Choosing one shows only its pods, and the choice is kept in the address, so
-  a reload shows the same one.
-- **The summary.** For the chosen scope: unhealthy pods, tasks done, web lookups and restarts, and what the team is doing
-  right now (scanning, which agent is working, finished). Filters (all, waiting, working, done) and a search box narrow
-  the pods.
-- **One card for each pod.** At the top is what the pod needs now: **Approve the fix**, **Run the command**, **Fix by
-  hand**, or that it is still in progress. Under it is a timeline, one step for each agent with what it said (the cause,
-  the proposed change, the verdict), and a last step for you. Evidence is collapsed. A web **hypothesis** is drawn apart
-  from a finding, with a dashed amber border and the words "unverified: from a web search". Its sources are the links of
-  the search results. The list on the left shows the same label for each pod.
-
-- **A proposed fix, when there is one.** It is part of the timeline: the remediator's step gives why and the risk, the
-  reviewer's step its verdict and reasons, and your step has the **Approve** button, on only for a proposal the reviewer
-  passed. Approving shows the command, with a Copy button. See "Proposals and approval" below.
-- **No result.** A task an agent took and gave up on, which the board still calls in progress, is shown as "no result",
-  with a filter of its own, and not as working. Only the task the run is on is working. This covers the remediator's and the
+- **Top bar.** **Skills** lists the runbooks, **Tools** what the agents can call, **Agents** who they are, and **Problems**
+  goes back to the pods. **Info** holds the context, the model, the cluster's version and nodes, and what was checked. Beside
+  the buttons is what the team is doing.
+- **Pods on the left.** Every unhealthy pod, under its namespace. The chosen pod and view are kept in the address, so a
+  reload comes back to them.
+- **The chosen pod.** Its Deployment, image, CPU and memory, uptime and restarts; then what it needs now (**Run the
+  command**, **Fix by hand**, or still in progress) with the cause, the evidence and, for a fix the reviewer passed, the
+  command with a Copy button; then how the team got there, one step for each agent. A web **hypothesis** is drawn apart from
+  a finding, with a dashed border and the words "unverified: from a web search".
+- **No result.** A task an agent took and gave up on, which the board still calls in progress, is shown as "no result", and
+  not as working. Only the tasks the run is on are working. This covers the remediator's and the
   reviewer's tasks too: they are steps in a pod's pipeline and count in its tasks, so a pod is not done while a proposal is
   still being made or reviewed, and a stuck one shows.
 
@@ -198,10 +185,9 @@ The board is its own program, `board-mcp`, an [MCP](https://modelcontextprotocol
 starts it and uses it through the same `Board` interface as the in-memory version, and the same tests run against both.
 Each run is saved in its own SQLite file in `runs/`, named by the time it started (`--no-save` or `WAR_ROOM_SAVE=0` keeps it
 in memory instead). The run's header information is stored in the same file. `pnpm war-room --list-runs` lists the saved runs and
-`pnpm war-room --replay runs/<file>.db` shows one again on the same page, read-only: it needs no cluster and no model, and a
-proposal in it cannot be approved.
+`pnpm war-room --replay runs/<file>.db` shows one again on the same page, read-only: it needs no cluster and no model.
 
-## Proposals and approval
+## Proposals
 
 When Logs or Events, and the web agent if there was a lookup, are done with a pod, code puts one task for the
 **Remediator** on the board. The pod must be owned by a Deployment (a DaemonSet, a StatefulSet or a bare pod gets none),
@@ -224,28 +210,21 @@ checking each field against a strict pattern. A model never types a command.
 
 For every proposal that has a command, code puts a task for the **Reviewer** on the board. It reads the proposal, the cause
 and the evidence, checks them against the Deployment with `get_workload`, and says `ok` or `block`, with reasons. A block
-is not advice: the server refuses to approve a blocked proposal. A manual proposal is not reviewed, since there is nothing
-to run. Without a verdict, a proposal cannot be approved either.
+is not advice: a blocked proposal gets no command. A manual proposal is not reviewed, since there is nothing
+to run. Without a verdict, there is no command either.
 
-The engineer approves on the page. That records the approval on the board, as the author `engineer`, and only then does the
-page show the command. The project does not run it.
+The page shows the command for a proposal the reviewer passed. The project does not run it.
 
 ## Safety
 
-- **Nothing here changes the cluster.** The `kubectl` function stays read-only. A fix is a proposal, and approving it shows
+- **Nothing here changes the cluster.** The `kubectl` function stays read-only. A fix is a proposal, and the page shows
   a command for a person to run.
 - **A model never types a command.** It fills in fields, each checked against a strict pattern (a namespace, a Deployment
   name, a container name, a memory quantity, an image reference), and code builds the command. The context in it is
   quoted for a shell if it needs it. A field that does not belong to the chosen change is refused, not ignored.
 - **A proposal is aimed by its task, not by the model.** The namespace and the Deployment come from the task, fixed by code
   when the tool is made.
-- **Approving is guarded.** The only request that changes anything needs this run's token in a header (never in the
-  address or the body), a `Host` and an `Origin` that are the page's own, a JSON body of exactly one field and at most
-  1 KB, and a proposal that is ready. Any website open in the same browser can send a request to a page on localhost,
-  which is why the token and the header checks are there. A blocked proposal, one with no verdict and a manual one are
-  refused. An approval posted for a blocked proposal changes nothing.
-- **Only the engineer approves.** An approval counts only if its author is `engineer`, and no agent can post as the
-  engineer, since an agent's name is fixed by code when its tools are made.
+- **The page only reads.** The server listens on this machine only and accepts no request that changes anything.
 
 - **Read-only.** Every cluster call goes through one function that allows only `get`, `logs`, `describe` and `events`,
   runs `kubectl` without a shell, and always names the cluster context.
@@ -280,9 +259,8 @@ is missing, or if the name does not match the folder.
 - Proposals are for pods a Deployment owns, and only a memory limit and an image can become a command, so only a memory
   kill or an image problem gets one. Every other cause is left to the engineer, with no proposal. In a real run the Remediator proposed an image the Deployment already used; the Reviewer blocked it. A 9B model
   reviewing a 9B model is a safeguard, not a guarantee, and the command is still yours to read before you run it.
-- A proposal the reviewer gave no verdict for cannot be approved, and the command is hidden until approval, so the engineer
-  would have to work it out by hand. Hiding the command is friction, not security: the board is local and anyone who can
-  reach it can read the proposal.
+- A proposal the reviewer gave no verdict for, or blocked, gets no command, so the engineer would have to work it out by
+  hand.
 - A small local model varies between runs and does not always follow a runbook completely.
 - `pod_logs` reads every regular container of a pod, each under its own label and cut to its own size. Init containers are not read.
 - `board-mcp` trusts the agent name its client sends, which is acceptable only for a local, single-user setup.
@@ -302,6 +280,6 @@ is missing, or if the name does not match the folder.
 
 ## Next
 
-Persistent storage for the board (SQLite) so past incidents and approvals survive a restart (done), and evaluation runs (`pnpm eval`, see docs/STATUS.md) against
+Persistent storage for the board (SQLite) so past incidents survive a restart (done), and evaluation runs (`pnpm eval`, see docs/STATUS.md) against
 deliberately broken clusters. The evaluation is also where the web agent's prompt
 gets tuned, on more than one pod.

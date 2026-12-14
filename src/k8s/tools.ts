@@ -46,6 +46,11 @@ export const listPodToolSchema = z.object({ namespace: namespaceSchema });
  * The tool needs a name, a description (the model reads it), and an input schema (the namespace).
  * It receives the kubectl context when it is created, because kubectl always needs one.
  */
+/** The namespace's pods as the cluster gives them, for what the model is not told, such as when each one started. */
+export async function readPodList(namespace: string, opts: { context: string }): Promise<unknown> {
+  return JSON.parse(await kubectl(["get", "pods", "-n", namespace, "-o", "json"], opts));
+}
+
 export const listPodsTool = (_opts: { context: string }): StructuredToolInterface =>
   tool(
     async ({ namespace }: { namespace: string }) => {

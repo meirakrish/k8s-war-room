@@ -110,13 +110,8 @@ describe("startReplay", () => {
   it("opens the board for reading only, so nothing in it can be changed", async () => {
     const { view } = await replay(await savedRun());
 
-    // an approval needs the token, then a board that can be written: this one cannot
-    const reply = await fetch(new URL("/api/approve", view.url), {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-approval-token": view.token },
-      body: JSON.stringify({ proposalTask: "x" }),
-    });
-    expect([404, 409]).toContain(reply.status);
+    const reply = await fetch(new URL("/api/pods", view.url), { method: "POST" });
+    expect(reply.status).toBe(405);
   });
 
   it("fails clearly for a file that is not there, and makes no file", async () => {

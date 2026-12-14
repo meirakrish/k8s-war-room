@@ -83,7 +83,7 @@ export const proposeFixTool = (_opts: {
       name: "propose_fix",
       description:
         "Delivers your proposal and completes your task. Call it once, after you have read the workload. It proposes a " +
-        "change, it does not make one: nothing happens until a person approves it. Give a summary, the reason and the " +
+        "change, it does not make one: nothing happens until a person runs it. Give a summary, the reason and the " +
         "risk, and an action: set_memory_limit (with container and memory), set_image (with container and image), or " +
         "manual when a person has to decide (with no other field). The Deployment is the one named in your task. Do not " +
         "write a command.",

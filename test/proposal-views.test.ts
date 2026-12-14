@@ -76,34 +76,22 @@ describe("proposalView", () => {
     expect(proposalView(status("awaiting_review"))).not.toHaveProperty("review");
   });
 
-  it("can be approved only when it is ready", () => {
-    const can = (state: ProposalState, review?: typeof ok | typeof block) =>
-      proposalView(status(state, state === "manual" ? manual : memory, review ? { review } : {})).canApprove;
-
-    expect(can("ready", ok)).toBe(true);
-    expect(can("awaiting_review")).toBe(false);
-    expect(can("blocked", block)).toBe(false);
-    expect(can("approved", ok)).toBe(false);
-    expect(can("manual")).toBe(false);
-  });
-
-  it("gives the command only for an approved proposal", () => {
+  it("gives the command only for a proposal the reviewer passed", () => {
     const command = commandFor(memory, "minikube")!;
 
-    expect(proposalView(status("approved", memory, { review: ok, command })).command).toBe(command);
-    for (const state of ["awaiting_review", "blocked", "ready", "manual"] as const) {
+    expect(proposalView(status("ready", memory, { review: ok, command })).command).toBe(command);
+    for (const state of ["awaiting_review", "blocked", "manual"] as const) {
       expect(proposalView(status(state, state === "manual" ? manual : memory, { command })).command).toBeUndefined();
     }
   });
 
-  it("says why a proposal cannot be approved, and what the engineer does once it is", () => {
+  it("says why there is no command, and what the engineer does when there is one", () => {
     const note = (state: ProposalState, proposal = memory) => proposalView(status(state, proposal)).note;
 
     expect(note("awaiting_review")).toMatch(/reviewer/i);
     expect(note("blocked")).toMatch(/blocked/i);
     expect(note("manual", manual)).toMatch(/manual|nothing to run/i);
-    expect(note("ready")).toMatch(/approve/i);
-    expect(note("approved")).toMatch(/run|copy/i);
+    expect(note("ready")).toMatch(/run|copy/i);
   });
 
   it("leaves text as it is: the page draws it as text, so nothing is escaped or changed", () => {
@@ -120,7 +108,7 @@ describe("proposalView", () => {
   });
 
   it("does not change what it is given", () => {
-    const input = status("approved", memory, { review: ok, command: commandFor(memory, "minikube")! });
+    const input = status("ready", memory, { review: ok, command: commandFor(memory, "minikube")! });
     const copy = structuredClone(input);
     proposalView(input);
     expect(input).toEqual(copy);

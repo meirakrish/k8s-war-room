@@ -8,18 +8,23 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Space+Grotesk:wght@300..700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@300..700&family=JetBrains+Mono:wght@400;500&display=swap"
     />
     <style>
       :root {
-        --bg: #fafaf9;
+        --page: 1200px;
+        --bg: #dbe4f0;
         --panel: #ffffff;
-        --panel-2: #f5f5f4;
+        --panel-2: #eef2f8;
+        --side: #eef2f8;
+        --bar: #14284b;
+        --bar-text: #ffffff;
+        --bar-accent: #93c5fd;
         --text: #1c1917;
-        --muted: #78716c;
-        --line: #e7e5e4;
-        --accent: #0f766e;
-        --accent-soft: #f0fdfa;
+        --muted: #47526a;
+        --line: #b8c6dc;
+        --accent: #1d4ed8;
+        --accent-soft: #cfdcf5;
         --on-accent: #ffffff;
         --open: #92400e;
         --open-soft: #fef3c7;
@@ -36,12 +41,14 @@
           --bg: #0d1117;
           --panel: #151b23;
           --panel-2: #1c2430;
+          --side: #111825;
+          --bar: #14284b;
           --text: #e6edf3;
           --muted: #8b98a9;
           --line: #263041;
-          --accent: #2dd4bf;
-          --accent-soft: #10302d;
-          --on-accent: #06201d;
+          --accent: #93c5fd;
+          --accent-soft: #182c4d;
+          --on-accent: #0b1a33;
           --open: #f0b429;
           --open-soft: #3a2f10;
           --work: #6cb0ff;
@@ -61,7 +68,7 @@
         background: var(--bg);
         color: var(--text);
         font:
-          360 14px/1.55 "Space Grotesk",
+          360 14px/1.55 "Inter",
           system-ui,
           sans-serif;
         -webkit-font-smoothing: antialiased;
@@ -81,8 +88,9 @@
       a:hover {
         text-decoration: underline;
       }
-      .mono {
-        font-family: "DM Mono", ui-monospace, "SF Mono", Menlo, monospace;
+      pre.mono,
+      a.mono {
+        font-family: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
       }
       .muted {
         color: var(--muted);
@@ -90,11 +98,11 @@
       .label,
       h3 {
         margin: 0;
-        font-size: 11px;
-        font-weight: 540;
+        font-size: 13px;
+        font-weight: 700;
         text-transform: uppercase;
-        letter-spacing: 0.08em;
-        color: var(--muted);
+        letter-spacing: 0.06em;
+        color: var(--text);
       }
 
       /* ---------- top bar ---------- */
@@ -102,39 +110,40 @@
         display: flex;
         align-items: center;
         flex-wrap: wrap;
-        gap: 10px 14px;
-        padding: 10px 20px;
-        background: var(--panel);
-        border-bottom: 1px solid var(--line);
+        gap: 10px 12px;
+        /* the bar runs across the window; what is in it keeps to the page's width */
+        padding: 14px max(24px, calc((100% - var(--page)) / 2 + 24px));
+        background: var(--bar);
+        color: var(--bar-text);
       }
       .brand {
-        font-weight: 540;
-        font-size: 15px;
-      }
-      .pill-box {
-        font-size: 12px;
-        padding: 2px 10px;
-        border-radius: 6px;
-        background: var(--panel-2);
-        overflow-wrap: anywhere;
+        font-weight: 630;
+        font-size: 22px;
+        letter-spacing: 0.01em;
+        width: 278px;
+        flex: none;
       }
       .spacer {
         flex: 1;
       }
-      #stats {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 6px;
+      .nav-btn {
+        min-height: 40px;
+        padding: 0 20px;
+        border-radius: 8px;
+        border: 0;
+        background: #2b4a86;
+        color: var(--bar-text);
+        font: inherit;
+        font-size: 15px;
+        font-weight: 630;
+        cursor: pointer;
       }
-      .sum {
-        font-size: 12px;
-        font-weight: 540;
-        padding: 2px 10px;
-        border-radius: 999px;
-        background: var(--panel-2);
+      .nav-btn:hover {
+        background: #3a5fa8;
       }
-      .sum.bad {
-        color: var(--bad);
+      .nav-btn[aria-current="true"] {
+        background: var(--bar-accent);
+        color: var(--bar);
       }
       #state {
         display: inline-flex;
@@ -182,129 +191,70 @@
       .main {
         flex: 1;
         display: flex;
+        width: 100%;
+        max-width: var(--page);
+        margin: 0 auto;
+        border-right: 1px solid var(--line);
         min-height: 0;
       }
       .list {
-        width: 340px;
+        width: 290px;
         flex: none;
-        background: var(--panel);
-        border-right: 1px solid var(--line);
-        display: flex;
-        flex-direction: column;
-        position: relative;
+        background: var(--side);
+        border-inline: 1px solid var(--line);
+        overflow-y: auto;
+        padding: 0 0 8px;
         min-height: 0;
       }
-      .list-top {
-        padding: 10px 16px 8px;
-        display: grid;
-        gap: 8px;
-        border-bottom: 1px solid var(--line);
-      }
-      .nav-wrap {
-        position: relative;
-      }
-      #nav {
-        display: flex;
-        gap: 6px;
-        flex-wrap: wrap;
-      }
-      .chip {
-        font-size: 12px;
-        padding: 2px 10px;
-        border-radius: 999px;
-        border: 1px solid var(--line);
-        background: var(--panel-2);
-        white-space: nowrap;
-        max-width: 100%;
-        overflow: hidden;
-        text-overflow: ellipsis;
-      }
-      .chip[aria-current="true"] {
-        background: var(--accent);
-        color: var(--on-accent);
-        border-color: var(--accent);
-        font-weight: 540;
-      }
-      .chip.more {
-        color: var(--accent);
-        border-color: var(--accent);
-        background: var(--accent-soft);
-        flex: none;
-      }
-      .filters {
-        display: flex;
-        gap: 6px;
-      }
-      #search,
-      #seg {
-        background: var(--panel);
-        border: 1px solid var(--line);
-        border-radius: 6px;
-        padding: 5px 10px;
-        color: var(--text);
-        font: inherit;
-        font-size: 12.5px;
-        min-width: 0;
-      }
-      #search {
-        flex: 1;
-      }
-      #search:focus,
-      #seg:focus,
-      .pop-search:focus {
-        outline: 2px solid var(--accent);
-        outline-offset: -1px;
-      }
-      #pods {
-        overflow-y: auto;
-        flex: 1;
+      .list[hidden] {
+        display: none;
       }
       .ns {
-        padding: 10px 16px 4px;
-        font-size: 11px;
+        margin-top: 10px;
+        padding: 8px 18px;
+        font-size: 13px;
         text-transform: uppercase;
         letter-spacing: 0.08em;
-        color: var(--muted);
-        font-weight: 540;
+        background: var(--line);
+        color: var(--text);
+        font-weight: 700;
+      }
+      .ns:first-child {
+        margin-top: 0;
+      }
+      .ns ~ .item {
+        padding-left: 30px;
       }
       .item {
-        display: flex;
-        flex-direction: column;
-        gap: 2px;
+        display: block;
         width: 100%;
+        min-height: 40px;
         text-align: left;
         background: none;
         border: 0;
         border-left: 3px solid transparent;
-        padding: 10px 16px;
+        padding: 8px 18px;
+        font-size: 15px;
+        overflow-wrap: anywhere;
+        cursor: pointer;
       }
-      .item:hover {
-        background: var(--panel-2);
+      .item[aria-current="true"] {
+        border-left-color: var(--accent);
+        font-weight: 540;
+      }
+      .specs {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px 32px;
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 12px 20px;
+        margin-top: 14px;
+        overflow-wrap: anywhere;
       }
       .item[aria-current="true"] {
         background: var(--accent-soft);
-        border-left-color: var(--accent);
-      }
-      .item .n {
-        font-size: 13px;
-        overflow-wrap: anywhere;
-      }
-      .item small {
-        color: var(--muted);
-        font-size: 12.5px;
-      }
-      .tag {
-        font-size: 11px;
-        font-weight: 630;
-        padding: 0 7px;
-        border-radius: 4px;
-        background: var(--bad-soft);
-        color: var(--bad);
-        margin-right: 6px;
-      }
-      .tag.amber {
-        background: var(--open-soft);
-        color: var(--open);
       }
       .empty {
         text-align: center;
@@ -312,92 +262,12 @@
         padding: 40px 16px;
       }
 
-      /* the menu behind the "+N" chip: every namespace, with a search */
-      .pop {
-        position: absolute;
-        z-index: 10;
-        top: calc(100% + 6px);
-        left: 0;
-        width: 260px;
-        max-height: 60vh;
-        display: flex;
-        flex-direction: column;
-        background: var(--panel);
-        border: 1px solid var(--line);
-        border-radius: 10px;
-        box-shadow: var(--shadow);
-        padding: 6px;
-      }
-      .pop[hidden] {
-        display: none;
-      }
-      .pop-search {
-        margin: 2px 2px 6px;
-        padding: 6px 10px;
-        border: 1px solid var(--line);
-        border-radius: 6px;
-        background: var(--panel);
-        color: var(--text);
-        font: inherit;
-        font-size: 12.5px;
-      }
-      #pop-rows {
-        overflow-y: auto;
-      }
-      .row {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        width: 100%;
-        text-align: left;
-        background: none;
-        border: 0;
-        border-radius: 6px;
-        padding: 6px 10px;
-        font-size: 13px;
-      }
-      .row:hover {
-        background: var(--panel-2);
-      }
-      .row[aria-current="true"] {
-        background: var(--accent-soft);
-        color: var(--accent);
-        font-weight: 540;
-      }
-      .row .name {
-        flex: 1;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-      }
-      .row .count {
-        color: var(--muted);
-        font-size: 12px;
-      }
-      .row .dot {
-        width: 7px;
-        height: 7px;
-        border-radius: 50%;
-        background: var(--bad);
-        flex: none;
-      }
-      .row .dot.ok {
-        background: transparent;
-      }
-      .pop-foot {
-        padding: 6px 10px 2px;
-        margin-top: 4px;
-        border-top: 1px solid var(--line);
-        color: var(--muted);
-        font-size: 11.5px;
-      }
-
       /* ---------- the selected pod ---------- */
       .det {
         flex: 1;
         min-width: 0;
         overflow-y: auto;
-        padding: 22px 36px 60px;
+        padding: 20px 24px 50px;
       }
       .crumb {
         color: var(--muted);
@@ -405,9 +275,9 @@
       h1 {
         margin: 0;
         font:
-          400 22px "DM Mono",
-          ui-monospace,
-          monospace;
+          600 22px "Inter",
+          system-ui,
+          sans-serif;
         overflow-wrap: anywhere;
       }
       #checked {
@@ -443,6 +313,50 @@
       }
       .answer.manual {
         border-color: var(--open);
+      }
+      .answer > div {
+        margin-top: 10px;
+      }
+      .answer pre {
+        margin: 4px 0 0;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        max-height: 12em;
+        overflow: auto;
+      }
+
+      /* ---------- the skills the agents can load ---------- */
+      .skill .label {
+        margin-top: 10px;
+      }
+      .skill {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 14px 18px;
+        margin-top: 12px;
+      }
+      .skill pre {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      .columns {
+        display: grid;
+        gap: 14px;
+        margin-top: 14px;
+      }
+      .columns > .answer {
+        margin: 0;
+      }
+      .how {
+        min-width: 0;
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 14px 18px 0;
+      }
+      .how > .label {
+        margin-bottom: 12px;
       }
       .tl {
         display: flex;
@@ -528,17 +442,6 @@
         background: var(--work-soft);
         color: var(--work);
       }
-      .item .pill {
-        align-self: flex-start;
-      }
-      /* the list shows two lines of a pod's resolution; the card shows all of it */
-      .item small {
-        display: -webkit-box;
-        -webkit-box-orient: vertical;
-        -webkit-line-clamp: 2;
-        overflow: hidden;
-      }
-
       .pill {
         font-size: 11px;
         font-weight: 540;
@@ -546,8 +449,7 @@
         border-radius: 999px;
       }
       .pill.done,
-      .pill.ok,
-      .pill.approved {
+      .pill.ok {
         background: var(--done-soft);
         color: var(--done);
       }
@@ -606,7 +508,7 @@
         white-space: pre-wrap;
         overflow-wrap: anywhere;
         font:
-          400 12px/1.5 "DM Mono",
+          400 12px/1.5 "JetBrains Mono",
           ui-monospace,
           monospace;
         background: var(--panel-2);
@@ -661,10 +563,6 @@
         padding: 4px 12px;
         font-size: 12px;
       }
-      .btn:disabled {
-        opacity: 0.45;
-        cursor: not-allowed;
-      }
       .error {
         color: var(--bad);
         font-size: 13px;
@@ -676,6 +574,9 @@
 
       /* ---------- narrow screens ---------- */
       @media (max-width: 860px) {
+        .brand {
+          width: 100%;
+        }
         body {
           height: auto;
           min-height: 100vh;
@@ -697,44 +598,25 @@
   </head>
   <body>
     <header class="topbar">
-      <span class="brand">k8s war room</span>
-      <span class="pill-box"
-        ><span id="ctx"></span> · <span id="version" class="mono"></span> · <span id="nodecount"></span> nodes</span
-      >
-      <span class="pill-box mono"><span class="muted">model</span> <span id="headline"></span></span>
+      <span class="brand">Kubernetes War Room</span>
+      <button type="button" class="nav-btn" id="problems-open">Problems</button>
+      <button type="button" class="nav-btn" id="skills-open">Skills</button>
+      <button type="button" class="nav-btn" id="tools-open">Tools</button>
+      <button type="button" class="nav-btn" id="agents-open">Agents</button>
+      <button type="button" class="nav-btn" id="info-open">Info</button>
       <span class="spacer"></span>
-      <section id="stats" aria-label="Summary"></section>
       <span id="state"><i></i><span id="state-text"></span></span>
     </header>
 
     <div class="main">
       <aside class="list">
-        <div class="list-top">
-          <div class="nav-wrap">
-            <nav id="nav" aria-label="Namespaces"></nav>
-            <div class="pop" id="pop" hidden>
-              <input
-                class="pop-search"
-                id="pop-search"
-                type="search"
-                placeholder="Search namespaces…"
-                aria-label="Search namespaces"
-              />
-              <div id="pop-rows"></div>
-              <div class="pop-foot" id="pop-foot"></div>
-            </div>
-          </div>
-          <div class="filters">
-            <input id="search" type="search" placeholder="Search pods and findings…" aria-label="Search" />
-            <select id="seg" aria-label="Filter by state"></select>
-          </div>
-        </div>
         <section id="pods" aria-label="Pods"></section>
       </aside>
 
       <main class="det" id="detail">
         <div id="problems"></div>
         <div id="pod-detail"></div>
+        <section id="page" hidden></section>
       </main>
     </div>
 
@@ -750,182 +632,192 @@
         return node;
       }
 
-      const FILTERS = [
-        ["all", "All"],
-        ["waiting", "Waiting"],
-        ["working", "Working"],
-        ["stalled", "No result"],
-        ["done", "Done"],
-      ];
-
       let podData = null;
       let runData = null;
-      let selected = location.hash.slice(1) || "all"; // the namespace, or "all"
-      let selectedPod = ""; // "namespace/pod"; the first pod in the list when it is not there
-      let filter = "all";
-      let query = "";
-      let popOpen = false;
-      let popQuery = "";
+      // What is shown is kept in the address, so a refresh comes back to it: #<namespace>/<pod> for a pod, and
+      // #~<page>/<item> for a skill, a tool or an agent. No namespace can start with "~".
+      const PAGES = ["skills", "tools", "agents", "info"];
+      const [hashPage, hashItem] = location.hash.slice(1).split("/");
+      let view = PAGES.find((page) => "~" + page === hashPage) || "problems";
+      const chosenItem = { [view]: hashItem || "" }; // the item chosen on each page; the first one when it is not there
+      const items = {}; // what each page lists, once it has been read
+      const failed = new Set();
+      // "namespace/pod"; the first pod in the list when it is not there
+      let selectedPod = view === "problems" ? location.hash.slice(1) : "";
       // which evidence blocks the reader has opened, so a refresh does not close them
       const opened = new Set();
 
-      // This run's token comes in the link the terminal printed. Approving needs it, in a header. It is kept in memory only,
-      // and taken out of the address bar at once, so it does not stay in the history or in a link that is copied.
-      const params = new URLSearchParams(location.search);
-      const approvalToken = params.get("token") || "";
-      if (params.has("token")) {
-        params.delete("token");
-        const rest = params.toString();
-        history.replaceState(null, "", location.pathname + (rest ? "?" + rest : "") + location.hash);
-      }
-      // what went wrong with an approval, by proposal, to show beside its button
-      const approvalError = {};
-      const approving = new Set();
+      const copyError = {};
       const copied = new Set();
 
       /* ---------- top bar ---------- */
       function renderCluster() {
         const { run, header } = runData;
-        $("ctx").textContent = run.context || "unknown";
-        $("headline").textContent = run.model || "unknown";
-        $("version").textContent = header.cluster.version;
-        $("nodecount").textContent = header.cluster.nodes;
         $("problems").replaceChildren(...header.cluster.problems.map((problem) => el("div", "", problem)));
         const state = $("state");
         state.className = run.status === "finished" ? "finished" : "";
         $("state-text").textContent = header.state;
       }
 
-      function sum(text, bad) {
-        return el("span", "sum" + (bad ? " bad" : ""), text);
+      /* ---------- what the main area shows ---------- */
+      function show(next) {
+        view = next;
+        remember();
+        renderView();
       }
 
-      function renderStats(scope) {
-        $("stats").replaceChildren(
-          sum(scope.pods + " unhealthy", scope.pods > 0),
-          sum(scope.tasksDone + "/" + scope.tasks + " tasks"),
-          sum(scope.lookups + " web lookups"),
-          sum(scope.restarts + " restarts"),
-        );
-      }
-
-      /* ---------- namespaces: a few chips, and a menu for the rest ---------- */
-      const CHIPS = 3; // the namespaces with the most open pods get a chip; the selected one always does
-
-      function chipButton(text, current, onClick, extra) {
-        const button = el("button", "chip" + (extra ? " " + extra : ""), text);
-        button.setAttribute("aria-current", String(current));
-        button.addEventListener("click", onClick);
-        return button;
-      }
-
-      function choose(key) {
-        selected = key;
-        popOpen = false;
+      function remember() {
         try {
-          history.replaceState(null, "", "#" + key);
-        } catch {}
-        render();
-      }
-
-      /** The namespaces, the ones with the most open pods first. */
-      function byProblems() {
-        return podData.scopes
-          .filter((scope) => scope.key !== "all")
-          .sort((a, b) => b.open - a.open || b.pods - a.pods || a.label.localeCompare(b.label));
-      }
-
-      function renderNav() {
-        const all = podData.scopes.find((scope) => scope.key === "all");
-        const others = byProblems();
-        const chips = others.slice(0, CHIPS);
-        const current = others.find((scope) => scope.key === selected);
-        if (current && !chips.includes(current)) chips[CHIPS - 1] = current;
-        const nodes = [chipButton("All · " + all.badge, selected === "all", () => choose("all"))];
-        chips.forEach((scope) =>
-          nodes.push(chipButton(scope.label + " · " + scope.badge, scope.key === selected, () => choose(scope.key))),
-        );
-        const rest = others.length - chips.length;
-        if (rest > 0) {
-          const more = chipButton(
-            "+" + rest + " ▾",
-            false,
-            () => {
-              popOpen = !popOpen;
-              renderPop();
-              if (popOpen) $("pop-search").focus();
-            },
-            "more",
+          history.replaceState(
+            null,
+            "",
+            "#" + (view === "problems" ? selectedPod : "~" + view + "/" + (chosenItem[view] || "")),
           );
-          more.setAttribute("aria-expanded", String(popOpen));
-          nodes.push(more);
+        } catch {}
+      }
+
+      // The list on the left and the content beside it, for whatever is being looked at.
+      function renderView() {
+        $("pod-detail").hidden = view !== "problems";
+        $("page").hidden = view === "problems";
+        document.querySelector(".list").hidden = view === "info"; // one page, with nothing to choose from
+        for (const page of ["problems", ...PAGES])
+          $(page + "-open").setAttribute("aria-current", String(view === page));
+        if (view !== "problems") renderPage();
+        else if (podData && runData) renderPods();
+        else $("pods").replaceChildren();
+      }
+
+      // What the run is looking at and with what. It comes with every refresh, so it is built each time it is drawn.
+      function renderInfo() {
+        if (!runData) return $("page").replaceChildren(el("div", "empty", "Loading…"));
+        const { run, header } = runData;
+        const section = (title, pairs) => {
+          const card = el("section", "skill");
+          card.append(el("b", "", title), ...pairs.flatMap(([label, value]) => text(label, value)));
+          return card;
+        };
+        $("page").replaceChildren(
+          section("Cluster", [
+            ["Context", run.context || "unknown"],
+            ["Kubernetes version", header.cluster.version],
+            ["Nodes ready", header.cluster.nodes],
+            ...header.cluster.problems.map((problem) => ["Problem", problem]),
+          ]),
+          section("Run", [
+            ["Model", run.model || "unknown"],
+            ["Started", new Date(run.startedAt).toLocaleString()],
+            ["State", header.state],
+            ["Checked", header.checked],
+            ...header.namespaces.map((entry) => ["Namespace " + entry.namespace, entry.text]),
+          ]),
+        );
+      }
+
+      // The headings each list is divided by, in the order shown. A name that is in none of them goes under "Other".
+      const GROUPS = {
+        skills: {
+          Crashes: ["crashloop-app-error", "oomkilled", "permission-denied", "probe-failure"],
+          "Won't start": ["image-pull-error", "missing-config", "unschedulable"],
+        },
+        tools: {
+          Cluster: ["list_pods", "pod_logs", "get_events", "get_workload"],
+          Web: ["web_search"],
+          Board: ["submit_finding", "submit_hypothesis", "propose_fix", "submit_review"],
+          Skills: ["load_skill"],
+        },
+        agents: { Scan: ["triage"], Investigate: ["logs", "events", "web"], Fix: ["remediator", "reviewer"] },
+      };
+
+      // The list as [heading, items] pairs, leaving out a heading with nothing under it.
+      function grouped(page, list) {
+        const known = Object.values(GROUPS[page]).flat();
+        return [
+          ...Object.entries(GROUPS[page]).map(([title, names]) => [title, list.filter((i) => names.includes(i.name))]),
+          ["Other", list.filter((i) => !known.includes(i.name))],
+        ].filter(([, members]) => members.length);
+      }
+
+      function renderPage() {
+        if (view === "info") return renderInfo();
+        const list = items[view] || [];
+        const groups = grouped(view, list);
+        const ordered = groups.flatMap(([, members]) => members);
+        const chosen = ordered.find((item) => item.name === chosenItem[view]) || ordered[0];
+        const button = (item) => {
+          const node = el("button", "item", item.name);
+          node.setAttribute("aria-current", String(item === chosen));
+          node.addEventListener("click", () => {
+            chosenItem[view] = item.name;
+            remember();
+            renderPage();
+          });
+          return node;
+        };
+        $("pods").replaceChildren(
+          ...groups.flatMap(([title, members]) => [el("div", "ns", title), ...members.map(button)]),
+        );
+        if (chosen) {
+          const card = el("section", "skill");
+          card.append(...chosen.content());
+          $("page").replaceChildren(el("h1", "", chosen.name), card);
+        } else {
+          const message = failed.has(view) ? "Could not reach the server." : items[view] ? "None." : "Loading…";
+          $("page").replaceChildren(el("div", "empty", message));
         }
-        $("nav").replaceChildren(...nodes);
       }
 
-      function renderPop() {
-        $("pop").hidden = !popOpen;
-        if (!popOpen) return;
-        const needle = popQuery.trim().toLowerCase();
-        const all = podData.scopes.find((scope) => scope.key === "all");
-        const namespaces = byProblems();
-        const rows = [all, ...namespaces].filter((scope) => !needle || scope.label.toLowerCase().includes(needle));
-        $("pop-rows").replaceChildren(
-          ...rows.map((scope) => {
-            const row = el("button", "row");
-            row.setAttribute("aria-current", String(scope.key === selected));
-            row.append(
-              el("span", "dot" + (scope.tone === "bad" ? "" : " ok")),
-              el("span", "name", scope.label),
-              el("span", "count", scope.badge),
-            );
-            row.addEventListener("click", () => choose(scope.key));
-            return row;
-          }),
-        );
-        const withProblems = namespaces.filter((scope) => scope.open > 0).length;
-        $("pop-foot").textContent = namespaces.length + " namespaces · " + withProblems + " with problems";
-      }
-
-      /* ---------- filters and the pod list ---------- */
-      function renderFilters(scope) {
-        $("seg").replaceChildren(
-          ...FILTERS.map(([key, label]) => {
-            const option = el("option", "", label + " (" + scope.counts[key] + ")");
-            option.value = key;
-            return option;
-          }),
-        );
-        $("seg").value = filter;
-      }
-
-      function shownPods() {
-        const needle = query.trim().toLowerCase();
-        return podData.pods
-          .filter((pod) => selected === "all" || pod.namespace === selected)
-          .filter((pod) => filter === "all" || pod.state === filter)
-          .filter((pod) => !needle || JSON.stringify(pod).toLowerCase().includes(needle));
-      }
-
+      /* ---------- the pod list: names, and the chosen one's containers ---------- */
       const podKey = (pod) => pod.namespace + "/" + pod.pod;
-      const reasonOf = (pod) => pod.reason || pod.lastReason || "unhealthy";
-      const amber = (reason) => /ImagePull|ErrImage/.test(reason);
+
+      // every pod with a problem, one namespace after another
+      function shownPods() {
+        return [...podData.pods].sort((a, b) => a.namespace.localeCompare(b.namespace));
+      }
+
+      function spec(parent, label, value) {
+        const box = el("div");
+        box.append(el("div", "label", label), el("div", "", value));
+        parent.append(box);
+      }
+
+      // how long the pod had been there when the run started, so a saved run does not keep counting
+      function uptime(since) {
+        const minutes = Math.floor((Date.parse(runData.run.startedAt) - Date.parse(since)) / 60000);
+        if (!(minutes >= 0)) return "";
+        const days = Math.floor(minutes / 1440);
+        const hours = Math.floor(minutes / 60) % 24;
+        if (days) return days + "d " + hours + "h";
+        return hours ? hours + "h " + (minutes % 60) + "m" : minutes + "m";
+      }
+
+      // only what is set is shown: a request with no limit still explains a pod that cannot be scheduled
+      function amounts(parent, name, request, limit) {
+        if (request && limit) spec(parent, name + " request / limit", request + " / " + limit);
+        else if (request) spec(parent, name + " request", request);
+        else if (limit) spec(parent, name + " limit", limit);
+      }
+
+      function specs(pod) {
+        const box = el("div", "specs");
+        if (pod.owner) spec(box, pod.owner.kind, pod.owner.name);
+        for (const container of pod.containers || []) {
+          if (pod.containers.length > 1) spec(box, "Container", container.name);
+          spec(box, "Image", container.image);
+          amounts(box, "CPU", container.cpuRequest, container.cpuLimit);
+          amounts(box, "Memory", container.memoryRequest, container.memoryLimit);
+        }
+        if (pod.startedAt && uptime(pod.startedAt)) spec(box, "Uptime", uptime(pod.startedAt));
+        if (pod.restarts !== undefined) spec(box, "Restarts", String(pod.restarts));
+        return box;
+      }
 
       function listItem(pod, current) {
-        const button = el("button", "item");
+        const button = el("button", "item", pod.pod);
         button.setAttribute("aria-current", String(current));
-        const reason = reasonOf(pod);
-        const line = el("small");
-        line.append(el("span", "tag" + (amber(reason) ? " amber" : ""), reason));
-        line.append(document.createTextNode(pod.resolution.title));
-        button.append(
-          el("span", "n mono", pod.pod),
-          line,
-          el("span", "pill " + pod.resolution.tone, pod.resolution.label),
-        );
         button.addEventListener("click", () => {
           selectedPod = podKey(pod);
-          renderPods();
+          show("problems");
         });
         return button;
       }
@@ -950,7 +842,6 @@
         const fields = el("div", "fields");
         if (task.kind === "finding") {
           field(fields, "Not visible", task.notVisible, "muted");
-          fields.append(disclosure(task.id, "Evidence", el("pre", "mono", task.evidence)));
         } else if (task.kind === "hypothesis") {
           field(fields, "Not verified", task.notVerified, "muted");
           const sources = el("div", "sources");
@@ -972,27 +863,6 @@
       }
 
       /* ---------- a pod's proposal ---------- */
-      async function approve(proposal) {
-        approving.add(proposal.id);
-        delete approvalError[proposal.id];
-        renderPods();
-        try {
-          const response = await fetch("/api/approve", {
-            method: "POST",
-            headers: { "Content-Type": "application/json", "X-Approval-Token": approvalToken },
-            body: JSON.stringify({ proposalTask: proposal.id }),
-          });
-          if (!response.ok) {
-            const body = await response.json().catch(() => ({}));
-            approvalError[proposal.id] = body.error || "The server refused it (" + response.status + ")";
-          }
-        } catch {
-          approvalError[proposal.id] = "Could not reach the server.";
-        }
-        approving.delete(proposal.id);
-        await load(); // shows the command at once if it was approved
-      }
-
       async function copy(proposal) {
         try {
           await navigator.clipboard.writeText(proposal.command);
@@ -1002,7 +872,7 @@
             renderPods();
           }, 2000);
         } catch {
-          approvalError[proposal.id] = "Could not copy: select the command and copy it.";
+          copyError[proposal.id] = "Could not copy: select the command and copy it.";
         }
         renderPods();
       }
@@ -1010,7 +880,6 @@
       function remediatorFields(proposal) {
         const fields = el("div", "fields");
         field(fields, "Reason", proposal.reason);
-        field(fields, "Risk", proposal.risk, "muted");
         return fields;
       }
 
@@ -1023,24 +892,13 @@
         return review;
       }
 
-      // The engineer's step: the button, and the command once there is one.
-      function approval(proposal) {
+      // The engineer's step: what to do, and the command if there is one.
+      function nextStep(proposal) {
         const box = el("div");
-        const actions = el("div", "actions");
-        const button = el("button", "btn", approving.has(proposal.id) ? "Approving…" : "Approve and show command");
-        button.disabled = !proposal.canApprove || !approvalToken || approving.has(proposal.id);
-        button.addEventListener("click", () => approve(proposal));
-        if (proposal.state === "ready") actions.append(button);
-        actions.append(el("span", "value muted", proposal.note));
-        box.append(actions);
-        if (proposal.canApprove && !approvalToken) {
-          box.append(
-            el("div", "value muted", "To approve, open the link the terminal printed: it carries this run's token."),
-          );
-        }
-        if (approvalError[proposal.id]) box.append(el("div", "error", approvalError[proposal.id]));
+        box.append(el("div", "value muted", proposal.note));
+        if (copyError[proposal.id]) box.append(el("div", "error", copyError[proposal.id]));
 
-        // the command is drawn only when the server sent one, and that is only for an approved proposal
+        // the command is drawn only when the server sent one, and that is only for one the reviewer passed
         if (proposal.command) {
           const command = el("div", "command");
           const copyButton = el("button", "btn secondary", copied.has(proposal.id) ? "Copied" : "Copy");
@@ -1066,43 +924,59 @@
         const { proposal } = pod;
         if (proposal && task && task.kind === "proposal") body.append(remediatorFields(proposal));
         if (proposal && proposal.review && task && task.kind === "review") body.append(reviewFields(proposal));
-        if (proposal && step.who === "You") body.append(approval(proposal));
         item.append(rail, body);
         return item;
       }
 
       function detail(pod) {
         const box = el("div");
-        box.append(el("div", "crumb", pod.namespace + " / pod"), el("h1", "", pod.pod));
-        const checked = el("p", "", runData.header.checked);
-        checked.id = "checked";
-        box.append(checked);
+        box.append(el("h1", "", pod.pod), el("div", "crumb", pod.namespace + " · pod"));
+        box.append(specs(pod));
 
         const answer = el("section", "answer " + pod.resolution.tone);
         answer.append(el("div", "label", pod.resolution.label), el("b", "", pod.resolution.title));
-        box.append(answer);
+        const { title, cause, evidence } = pod.resolution;
+        // the title already is the cause when there is no fix to name
+        if (cause && title !== "Cause: " + cause) field(answer, "Cause", cause);
+        if (evidence) {
+          const proof = el("div");
+          proof.append(el("div", "label", "Evidence"), el("pre", "mono", evidence));
+          answer.append(proof);
+        }
+        if (pod.proposal) {
+          field(answer, "Risk", pod.proposal.risk, "muted");
+          answer.append(nextStep(pod.proposal));
+        }
 
-        pod.timeline.forEach((step, index) => box.append(timelineStep(step, index, pod)));
+        const how = el("section", "how");
+        how.append(el("div", "label", "How the team got there"));
+        // the engineer's own step is the card beside this one
+        pod.timeline
+          .filter((step) => step.state !== "yours")
+          .forEach((step, index) => how.append(timelineStep(step, index, pod)));
+
+        const columns = el("div", "columns");
+        columns.append(answer, how);
+        box.append(columns);
         return box;
       }
 
       function renderPods() {
+        if (view !== "problems") return;
         const pods = shownPods();
         const chosen = pods.find((pod) => podKey(pod) === selectedPod) || pods[0];
-        selectedPod = chosen ? podKey(chosen) : "";
+        if (chosen) selectedPod = podKey(chosen);
 
         const nodes = [];
         let namespace = "";
         pods.forEach((pod) => {
           if (pod.namespace !== namespace) {
             namespace = pod.namespace;
-            nodes.push(el("div", "ns", namespace));
+            nodes.push(el("div", "ns", "Namespace: " + namespace));
           }
           nodes.push(listItem(pod, pod === chosen));
         });
-        $("pods").replaceChildren(
-          ...(nodes.length ? nodes : [el("div", "empty", "Nothing here. Try another namespace or filter.")]),
-        );
+        $("pods").replaceChildren(...(nodes.length ? nodes : [el("div", "empty", "No unhealthy pods.")]));
         $("pod-detail").replaceChildren(
           chosen ? detail(chosen) : el("div", "empty", "Select a pod on the left to see what the agents found."),
         );
@@ -1110,41 +984,84 @@
 
       function render() {
         if (!podData || !runData) return;
-        if (!podData.scopes.some((scope) => scope.key === selected)) selected = "all";
-        const scope = podData.scopes.find((candidate) => candidate.key === selected);
         renderCluster();
-        renderNav();
-        renderPop();
-        renderStats(scope);
-        renderFilters(scope);
+        $("problems-open").textContent = "Problems " + podData.pods.length;
+        renderView();
         renderPods();
       }
 
-      $("search").addEventListener("input", (event) => {
-        query = event.target.value;
-        if (podData && runData) renderPods();
-      });
-      $("seg").addEventListener("change", (event) => {
-        filter = event.target.value;
-        if (podData && runData) renderPods();
-      });
-      $("pop-search").addEventListener("input", (event) => {
-        popQuery = event.target.value;
-        if (podData && runData) renderPop();
-      });
-      // the menu closes on a click anywhere else, and on Escape
-      document.addEventListener("click", (event) => {
-        if (popOpen && !event.target.closest("#pop, .chip.more")) {
-          popOpen = false;
-          renderPop();
+      $("problems-open").addEventListener("click", () => show("problems"));
+
+      // Skills, tools and agents belong to the whole run, not to a pod, and do not change during it: each is read once.
+      const text = (label, value) => [el("div", "label", label), el("div", "value", value)];
+
+      async function getJson(path) {
+        const response = await fetch(path);
+        if (!response.ok) throw new Error("HTTP " + response.status);
+        return response.json();
+      }
+
+      const readers = {
+        async skills() {
+          const { skills } = await getJson("/api/skills");
+          return skills.map((skill) => ({
+            name: skill.name,
+            content: () => [
+              ...text("Used when", skill.description),
+              el("div", "label", "Runbook"),
+              el("pre", "mono", skill.body),
+            ],
+          }));
+        },
+        async tools() {
+          const { tools, agents } = await getJson("/api/team");
+          return tools.map((tool) => ({
+            name: tool.name,
+            content: () => [
+              ...text("What it does", tool.description),
+              ...text(
+                "Used by",
+                agents
+                  .filter((a) => a.tools.includes(tool.name))
+                  .map((a) => a.name)
+                  .join(", "),
+              ),
+            ],
+          }));
+        },
+        async agents() {
+          const { agents, tools } = await getJson("/api/team");
+          return agents.map((agent) => ({
+            name: agent.name,
+            content: () => [
+              ...text("Role", agent.role),
+              ...text("Model", agent.usesModel ? "uses the model" : "none: plain code"),
+              ...tools
+                .filter((t) => agent.tools.includes(t.name))
+                .flatMap((t) => text("Tool: " + t.name, t.description)),
+            ],
+          }));
+        },
+      };
+
+      async function read(page) {
+        if (items[page] || !readers[page]) return;
+        failed.delete(page);
+        try {
+          items[page] = await readers[page]();
+        } catch {
+          failed.add(page);
         }
-      });
-      document.addEventListener("keydown", (event) => {
-        if (event.key === "Escape" && popOpen) {
-          popOpen = false;
-          renderPop();
-        }
-      });
+        if (view === page) renderPage();
+      }
+      for (const page of PAGES) {
+        $(page + "-open").addEventListener("click", () => {
+          show(page);
+          read(page);
+        });
+      }
+      renderView();
+      if (view !== "problems") read(view);
 
       let shown = "";
       async function load() {
