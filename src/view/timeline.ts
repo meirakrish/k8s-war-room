@@ -14,7 +14,7 @@ export interface TimelineStep {
 
 /** What the pod needs now: a short label for the list, and a sentence for the card. */
 export interface Resolution {
-  label: "Run the command" | "Fix by hand" | "Reviewing" | "In progress";
+  label: "Run the command" | "Fix by hand" | "Reviewing" | "In progress" | "Stopped";
   tone: "act" | "done" | "manual" | "busy";
   title: string;
   /** What the investigation found, shown on the card with what proves it. */
@@ -88,10 +88,18 @@ const YOURS: Partial<Record<Resolution["label"], string>> = {
 };
 
 /** `finished` is true once no agent will run again. Until then a pod with no proposal may still get one. */
-export function addTimeline(pod: PodView, options: { finished: boolean }): TimelinePod {
+export function addTimeline(pod: PodView, options: { finished: boolean; stopped?: boolean }): TimelinePod {
   const found = pod.tasks.findLast((task) => task.kind === "finding");
+  const left = pod.tasks.some((task) => task.status === "waiting");
+  const cutShort = options.finished && options.stopped === true && left && pod.proposal?.state !== "ready";
   const resolution: Resolution = {
     ...resolve(pod, options.finished),
+    // a pod the team did not get through says so, unless what it has already leads somewhere
+    ...(cutShort && {
+      label: "Stopped" as const,
+      tone: "manual" as const,
+      title: "The scan was stopped before the agents finished with this pod.",
+    }),
     ...(found?.cause && { cause: found.cause }),
     ...(found?.evidence && { evidence: found.evidence }),
   };
@@ -111,7 +119,10 @@ export function addTimeline(pod: PodView, options: { finished: boolean }): Timel
     resolution,
     timeline: [
       triage,
-      ...pod.tasks.map((task) => taskStep(task, pod)),
+      ...pod.tasks.map((task) => {
+        const step = taskStep(task, pod);
+        return cutShort && task.status === "waiting" ? { ...step, what: "Not run: the scan was stopped" } : step;
+      }),
       ...(yours ? [{ who: "You", state: "yours" as const, what: yours }] : []),
     ],
   };

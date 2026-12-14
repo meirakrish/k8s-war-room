@@ -14,6 +14,8 @@ export interface RunInfo {
   /** When the run started, as an ISO date. */
   startedAt: string;
   status: RunStatus;
+  /** The engineer pressed Stop: the tasks already running finish, and no new one starts. */
+  stopRequested?: boolean | undefined;
   /** Why a rescan could not be done. */
   error?: string | undefined;
   /** The agent working right now, while the status is `investigating`. */
@@ -61,11 +63,13 @@ export function describeRun(run: RunInfo): RunHeader {
     ...(run.scans.length > 0 ? [plural(run.scans.length, "namespace")] : []),
   ].join(" · ");
 
-  const state = {
+  const usual = {
     scanning: "scanning namespaces",
     investigating: run.agent ? `investigating: ${run.agent} is working` : "investigating",
     finished: run.error ? `the rescan failed: ${run.error}` : "finished",
   }[run.status];
+  const stopped = run.status === "finished" ? "stopped" : "stopping: finishing the current tasks";
+  const state = run.stopRequested && !run.error ? stopped : usual;
 
   const nodes = run.cluster?.nodes;
 

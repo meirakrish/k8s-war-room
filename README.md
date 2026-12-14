@@ -133,6 +133,8 @@ It refreshes every second, so you can watch the agents work, and it stays up aft
   finding, marked "unverified: from a web search". A task an agent gave up on shows as "no result".
 - **Skills, Tools, Agents.** The runbooks, what the agents can call, and who they are.
 - **Info.** The context, the model, the cluster's version and nodes, and what was checked.
+- **Stop.** While the team works, this starts no new task and lets the running ones finish. What was found stays on the
+  page.
 - **Rescan.** Once the team has finished, this checks the cluster again without restarting, as a new run with its own file
   in `runs/`.
 

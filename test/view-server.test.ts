@@ -539,3 +539,29 @@ describe("POST /api/rescan", () => {
     expect((await fetch(at("/api/rescan"), { method: "POST", headers })).status).toBe(405);
   });
 });
+
+describe("POST /api/stop", () => {
+  async function startStoppable() {
+    const server = await startViewServer(createMemoryBoard(), 0, undefined, [], () => {});
+    closers.push(server.close);
+    const post = (action: string) =>
+      fetch(new URL("/api/stop", server.url), { method: "POST", headers: { "x-war-room": action } });
+    return { ...server, post };
+  }
+
+  it("asks a running check to stop", async () => {
+    const { post, current } = await startStoppable();
+
+    expect((await post("stop")).status).toBe(202);
+    expect(current().stopRequested).toBe(true);
+  });
+
+  it("refuses when nothing is running, and without its own header", async () => {
+    const { post, update, current } = await startStoppable();
+
+    expect((await post("rescan")).status).toBe(403);
+    update({ status: "finished" });
+    expect((await post("stop")).status).toBe(409);
+    expect(current().stopRequested).toBeUndefined();
+  });
+});

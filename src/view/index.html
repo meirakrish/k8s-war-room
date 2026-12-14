@@ -161,9 +161,13 @@
         background: #67e8f9;
         color: var(--bar);
       }
-      #rescan {
+      #rescan,
+      #stop {
         background: #2b4a86;
         margin-right: 14px;
+      }
+      #stop {
+        background: #991b1b;
       }
       #info-open {
         background: #2f6b3a;
@@ -642,6 +646,7 @@
       <button type="button" class="nav-btn" id="agents-open">Agents</button>
       <button type="button" class="nav-btn" id="info-open">Info</button>
       <span class="spacer"></span>
+      <button type="button" class="nav-btn" id="stop" hidden>Stop</button>
       <button type="button" class="nav-btn" id="rescan" hidden>Rescan</button>
       <span id="state"><i></i><span id="state-text"></span></span>
     </header>
@@ -695,8 +700,13 @@
         const state = $("state");
         state.className = run.status === "finished" ? "finished" : "";
         $("state-text").textContent = header.state;
-        $("rescan").hidden = !runData.canRescan;
-        $("rescan").disabled = run.status !== "finished";
+        // one place, two buttons: Stop while the team works, Rescan once it has finished
+        const busy = run.status !== "finished";
+        $("rescan").hidden = !runData.canRescan || busy;
+        $("rescan").disabled = false;
+        $("stop").hidden = !runData.canRescan || !busy;
+        $("stop").disabled = run.stopRequested === true;
+        $("stop").textContent = run.stopRequested ? "Stopping…" : "Stop";
       }
 
       /* ---------- what the main area shows ---------- */
@@ -1043,6 +1053,12 @@
         $("rescan").disabled = true; // the next refresh says whether it may be pressed again
         shown = "";
         await fetch("/api/rescan", { method: "POST", headers: { "x-war-room": "rescan" } }).catch(() => {});
+      });
+
+      $("stop").addEventListener("click", async () => {
+        $("stop").disabled = true;
+        shown = "";
+        await fetch("/api/stop", { method: "POST", headers: { "x-war-room": "stop" } }).catch(() => {});
       });
 
       // Skills, tools and agents belong to the whole run, not to a pod, and do not change during it: each is read once.

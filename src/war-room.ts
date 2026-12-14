@@ -198,6 +198,8 @@ async function investigate(): Promise<void> {
   const running = new Set<string>();
 
   for (const { name: agent, systemPrompt, tools: buildTools } of agents) {
+    // Stop lets the tasks that are running finish: nothing new starts after it.
+    if (view.current().stopRequested) break;
     // The remediator and the reviewer come last. Their tasks are made when their turn comes: the remediator's once everything
     // else is known about a pod, the reviewer's once there is a proposal.
     if (agent === "remediator") {
@@ -213,6 +215,7 @@ async function investigate(): Promise<void> {
     // One agent at a time, because each depends on what the ones before it posted. Its own tasks do not, so a few run at once.
     update({ agent });
     await runWithLimit(await board.listOpenTasks(agent), parallel, async (task) => {
+      if (view.current().stopRequested) return;
       const claimRes: boolean = await board.claimTask(agent, task.id);
       if (!claimRes) {
         return;
