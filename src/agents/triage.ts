@@ -4,6 +4,7 @@
 import { truncateMiddle } from "@meirakrish/llm-kit";
 import type { Board } from "../board/types.ts";
 import type { ContainerSummary, PodSummary } from "../k8s/pods.ts";
+import type { ServiceSummary } from "../k8s/services.ts";
 import type { WorkerName } from "./workers.ts";
 
 const MAX_TEXT = 500;
@@ -63,5 +64,20 @@ export async function triage(board: Board, namespace: string, pods: readonly Pod
     const description = `${where}, phase: ${pod.phase}${owner}, ${details}`;
     const forAgent: WorkerName = ran.length > 0 ? "logs" : "events";
     await board.addTask("triage", truncateMiddle(description, MAX_TEXT), forAgent);
+  }
+}
+
+/** One task for each Service that no pod is behind (see `unmatchedServices`), for the services agent. */
+export async function triageServices(
+  board: Board,
+  namespace: string,
+  services: readonly ServiceSummary[],
+): Promise<void> {
+  for (const { name, selector } of services) {
+    const labels = Object.entries(selector)
+      .map(([key, value]) => `${key}=${value}`)
+      .join(" ");
+    const description = `Namespace: ${namespace}, Service: ${name}, reason: NoMatchingPods, selector: ${labels}`;
+    await board.addTask("triage", truncateMiddle(description, MAX_TEXT), "services");
   }
 }

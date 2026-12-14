@@ -5,6 +5,7 @@ import { summarizePods } from "./pods.ts";
 import { truncateMiddle } from "@meirakrish/llm-kit";
 import { MAX_EVENTS, summarizeEvents } from "./events.ts";
 import { summarizeWorkload } from "./workload.ts";
+import { podLabels, summarizeServices } from "./services.ts";
 
 /**
  * What the model may send as a namespace: a valid Kubernetes name (lowercase letters, digits, '-'; starts and ends
@@ -241,5 +242,43 @@ export const workloadTool = (_opts: { context: string }): StructuredToolInterfac
         "Use it before you propose a change, so the image or the limit you name is the one that is really there. " +
         "It does not show environment variables.",
       schema: workloadToolSchema,
+    },
+  );
+
+/** A namespace's Services that select pods, and its pods with their labels. */
+export async function readServices(namespace: string, opts: { context: string }) {
+  const services = summarizeServices(
+    JSON.parse(await kubectl(["get", "services", "-n", namespace, "-o", "json"], opts)),
+  );
+  const pods = podLabels(JSON.parse(await kubectl(["get", "pods", "-n", namespace, "-o", "json"], opts)));
+  return { services, pods };
+}
+
+/** What the model may send as a Service name. */
+const serviceNameSchema = z
+  .string()
+  .describe("The name of the Service to read")
+  .regex(/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/, "Only low case letters, numbers, and dashes allowed")
+  .max(63, "Must be at most 63 characters");
+
+export const serviceToolSchema = z.object({ namespace: namespaceSchema, service: serviceNameSchema });
+
+/** The `get_service` tool: one Service's selector beside the labels of the namespace's pods. */
+export const serviceTool = (_opts: { context: string }): StructuredToolInterface =>
+  tool(
+    async ({ namespace, service }: { namespace: string; service: string }) => {
+      const { services, pods } = await readServices(namespace, _opts);
+      const found = services.find((one) => one.name === service);
+      if (!found) {
+        throw new Error(`there is no Service ${service} with a selector in ${namespace}`);
+      }
+      return JSON.stringify({ ...found, pods });
+    },
+    {
+      name: "get_service",
+      description:
+        "Reads one Service's selector, and the name and labels of every pod in its namespace. " +
+        "Use it for a Service that no pod is behind, to see how the labels differ from what it selects.",
+      schema: serviceToolSchema,
     },
   );

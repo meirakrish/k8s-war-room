@@ -159,6 +159,7 @@ change the cluster: the Remediator only proposes.
 | Triage     | Finds unhealthy pods in each namespace, one task each | code    | built  |
 | Logs       | Takes pods that have run: reads their logs            | a model | built  |
 | Events     | Takes pods that never started: reads their events     | a model | built  |
+| Services   | Takes Services no pod is behind: compares the labels  | a model | built  |
 | Web        | Searches the web for an error the logs quoted         | a model | built  |
 | Remediator | Proposes a fix for a pod a Deployment owns            | a model | built  |
 | Reviewer   | Reads each proposal against the Deployment; can block | a model | built  |
@@ -249,18 +250,20 @@ A skill is a short runbook for one kind of failure: how to recognize it, what to
 rules it out, and what the tools cannot show. Skills are plain files, one folder per skill (`skills/<name>/SKILL.md`),
 so adding one needs no code change.
 
-| Skill                 | For a pod that                                             |
-| --------------------- | ---------------------------------------------------------- |
-| `crashloop-app-error` | keeps exiting with an error                                |
-| `oomkilled`           | is killed for using too much memory                        |
-| `permission-denied`   | crashes because it may not write, open or listen           |
-| `probe-failure`       | is stopped from outside again and again                    |
-| `not-ready`           | is running and never becomes ready                         |
-| `image-pull-error`    | cannot pull its image                                      |
-| `missing-config`      | refers to a ConfigMap, a Secret or a key that is not there |
-| `unschedulable`       | fits on no node                                            |
-| `bad-command`         | names a program that cannot be started                     |
-| `volume-mount`        | waits for a volume that cannot be mounted                  |
+| Skill                    | For a pod that                                             |
+| ------------------------ | ---------------------------------------------------------- |
+| `crashloop-app-error`    | keeps exiting with an error                                |
+| `oomkilled`              | is killed for using too much memory                        |
+| `permission-denied`      | crashes because it may not write, open or listen           |
+| `probe-failure`          | is stopped from outside again and again                    |
+| `not-ready`              | is running and never becomes ready                         |
+| `image-pull-error`       | cannot pull its image                                      |
+| `missing-config`         | refers to a ConfigMap, a Secret or a key that is not there |
+| `unschedulable`          | fits on no node                                            |
+| `bad-command`            | names a program that cannot be started                     |
+| `volume-mount`           | waits for a volume that cannot be mounted                  |
+| `dependency-unreachable` | cannot connect to something it needs                       |
+| `service-no-endpoints`   | is a Service that no pod is behind                         |
 
 An agent sees only each skill's name and one-line description in its system prompt. When a description matches what it
 sees, it calls the `load_skill` tool and gets the full runbook. This keeps the prompt short, and the model reads a
@@ -295,5 +298,4 @@ is missing, or if the name does not match the folder.
 
 ## Next
 
-Services that match no ready pod, which leave every pod healthy and the application down. Evaluation runs (`pnpm eval`, see
-docs/STATUS.md) for the newer skills.
+Evaluation runs (`pnpm eval`, see docs/STATUS.md) for the newer skills.

@@ -767,17 +767,22 @@
       // The headings each list is divided by, in the order shown. A name that is in none of them goes under "Other".
       const GROUPS = {
         skills: {
-          Crashes: ["crashloop-app-error", "oomkilled", "permission-denied", "probe-failure"],
+          Crashes: ["crashloop-app-error", "oomkilled", "permission-denied", "probe-failure", "dependency-unreachable"],
+          Network: ["service-no-endpoints"],
           "Not ready": ["not-ready"],
           "Won't start": ["image-pull-error", "missing-config", "unschedulable", "bad-command", "volume-mount"],
         },
         tools: {
-          Cluster: ["list_pods", "pod_logs", "get_events", "get_workload"],
+          Cluster: ["list_pods", "pod_logs", "get_events", "get_workload", "get_service"],
           Web: ["web_search"],
           Board: ["submit_finding", "submit_hypothesis", "propose_fix", "submit_review"],
           Skills: ["load_skill"],
         },
-        agents: { Scan: ["triage"], Investigate: ["logs", "events", "web"], Fix: ["remediator", "reviewer"] },
+        agents: {
+          Scan: ["triage"],
+          Investigate: ["logs", "events", "services", "web"],
+          Fix: ["remediator", "reviewer"],
+        },
       };
 
       // The list as [heading, items] pairs, leaving out a heading with nothing under it.
@@ -853,6 +858,7 @@
         const box = el("div", "specs");
         spec(box, "Namespace", pod.namespace);
         if (pod.owner) spec(box, pod.owner.kind, pod.owner.name);
+        if (pod.selector) spec(box, "Selects", pod.selector);
         for (const container of pod.containers || []) {
           if (pod.containers.length > 1) spec(box, "Container", container.name);
           spec(box, "Image", container.image);
