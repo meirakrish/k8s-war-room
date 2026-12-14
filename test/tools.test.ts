@@ -240,6 +240,15 @@ describe("pod_logs tool", () => {
       expect(calls[1]).toContain("-c worker");
     });
 
+    it("reads init containers first and labels them, so their log is not taken for the app's", async () => {
+      await containers("migrate|app", `echo "log"`);
+      const tool = podLogsTool({ context: "war-room" });
+
+      const text = String(await tool.invoke(pod));
+
+      expect(text).toMatch(/=== init container: migrate ===[\s\S]*=== container: app ===/);
+    });
+
     it("labels each container's log with its name, so the model cannot mix them up", async () => {
       await containers(
         "web worker",

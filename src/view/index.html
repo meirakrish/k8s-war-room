@@ -12,7 +12,7 @@
     />
     <style>
       :root {
-        --page: 1200px;
+        --page: 1440px;
         --bg: #dbe4f0;
         --panel: #ffffff;
         --panel-2: #eef2f8;
@@ -120,7 +120,7 @@
         font-weight: 630;
         font-size: 22px;
         letter-spacing: 0.01em;
-        width: 278px;
+        width: 328px;
         flex: none;
       }
       .spacer {
@@ -131,7 +131,7 @@
         padding: 0 20px;
         border-radius: 8px;
         border: 0;
-        background: #2b4a86;
+        background: #155e75;
         color: var(--bar-text);
         font: inherit;
         font-size: 15px;
@@ -151,10 +151,30 @@
         font-weight: 700;
       }
       .nav-btn:hover {
-        background: #3a5fa8;
+        background: #1b7490;
       }
       .nav-btn[aria-current="true"] {
-        background: var(--bar-accent);
+        background: #67e8f9;
+        color: var(--bar);
+      }
+      #info-open {
+        background: #2f6b3a;
+      }
+      #info-open:hover {
+        background: #3b8047;
+      }
+      #info-open[aria-current="true"] {
+        background: #86efac;
+        color: var(--bar);
+      }
+      #problems-open {
+        background: #b4470c;
+      }
+      #problems-open:hover {
+        background: #cc5210;
+      }
+      #problems-open[aria-current="true"] {
+        background: #fb923c;
         color: var(--bar);
       }
       #state {
@@ -210,7 +230,7 @@
         min-height: 0;
       }
       .list {
-        width: 290px;
+        width: 340px;
         flex: none;
         background: var(--side);
         border-inline: 1px solid var(--line);

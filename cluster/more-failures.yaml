@@ -1,4 +1,4 @@
-# Three failures that the other manifests do not cover, one for each of the newer skills.
+# Failures that the other manifests do not cover.
 # Apply it on its own: it creates its own namespace.
 apiVersion: v1
 kind: Namespace
@@ -64,3 +64,25 @@ spec:
       volumes:
         - name: settings
           configMap: { name: exporter-settings }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: migrator # Init:CrashLoopBackOff: the setup step before the app fails, so the app never starts
+  namespace: lab
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: migrator }
+  template:
+    metadata:
+      labels: { app: migrator }
+    spec:
+      initContainers:
+        - name: migrate
+          image: busybox:1.37
+          command: ["sh", "-c", 'echo "applying schema"; echo "ERROR: relation \"users\" already exists" >&2; exit 1']
+      containers:
+        - name: app
+          image: busybox:1.37
+          command: ["sleep", "3600"]

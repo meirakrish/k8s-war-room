@@ -80,21 +80,31 @@ export const podLogsToolSchema = z.object({
 });
 
 /**
- * The container names of a pod, from the cluster. A name is checked before it reaches kubectl: it comes from the
- * cluster, but a name that looks like a flag must never be passed on.
+ * The containers of a pod, init containers first, from the cluster. A name is checked before it reaches kubectl: it
+ * comes from the cluster, but a name that looks like a flag must never be passed on.
  */
-async function containerNames(namespace: string, pod: string, opts: { context: string }): Promise<string[]> {
-  const out = await kubectl(["get", "pod", pod, "-n", namespace, "-o", "jsonpath={.spec.containers[*].name}"], opts);
-  const names = out.split(/\s+/).filter(Boolean);
-  if (names.length === 0) {
+async function containerNames(
+  namespace: string,
+  pod: string,
+  opts: { context: string },
+): Promise<{ name: string; label: string }[]> {
+  const path = "jsonpath={.spec.initContainers[*].name}|{.spec.containers[*].name}";
+  const out = await kubectl(["get", "pod", pod, "-n", namespace, "-o", path], opts);
+  const [first = "", second] = out.split("|");
+  const words = (text: string) => text.split(/\s+/).filter(Boolean);
+  const containers = [
+    ...(second === undefined ? [] : words(first)).map((name) => ({ name, label: "init container" })),
+    ...words(second ?? first).map((name) => ({ name, label: "container" })),
+  ];
+  if (containers.length === 0) {
     throw new Error(`pod ${pod} has no containers listed`);
   }
-  for (const name of names) {
+  for (const { name } of containers) {
     if (!namespaceSchema.safeParse(name).success) {
       throw new Error(`the container name ${JSON.stringify(name)} is not a valid Kubernetes name`);
     }
   }
-  return names;
+  return containers;
 }
 
 /** One container's log, cut to its own size. Throws when kubectl has no log to give. */
@@ -133,16 +143,16 @@ export const podLogsTool = (_opts: { context: string }): StructuredToolInterface
       // A pod can run several containers and the failing one is not always the first, so every container is read.
       const sections: string[] = [];
       const errors: string[] = [];
-      for (const container of await containerNames(namespace, pod, _opts)) {
+      for (const { name: container, label } of await containerNames(namespace, pod, _opts)) {
         try {
           sections.push(
-            `=== container: ${container} ===\n${await containerLog({ namespace, pod, container, previous }, _opts)}`,
+            `=== ${label}: ${container} ===\n${await containerLog({ namespace, pod, container, previous }, _opts)}`,
           );
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
           errors.push(message);
           // the error stays in the container's own section: the others may still have a log
-          sections.push(`=== container: ${container} ===\n[no log: ${message}]`);
+          sections.push(`=== ${label}: ${container} ===\n[no log: ${message}]`);
         }
       }
       // nothing to quote from any container: an error for the model, not a text that looks like a result
@@ -155,7 +165,7 @@ export const podLogsTool = (_opts: { context: string }): StructuredToolInterface
       name: "pod_logs",
       description:
         `Reads the last ${MAX_LOGS_LINES} lines of the logs of every container of a pod, each cut to about ${MAX_LOGS_SIZE} characters ` +
-        "(start and end are kept) and labeled with the container's name. " +
+        "(start and end are kept) and labeled with the container's name, init containers first. " +
         "Use it after list_pods shows a failing pod, to find out why. The failing container is the one list_pods " +
         "shows as not ready or restarting: read the others as context. " +
         "Set previous to true for a pod that keeps restarting (CrashLoopBackOff): the current container has just started " +
