@@ -30,7 +30,7 @@ export async function startReplay(file: string, options: { port: number }): Prom
       context: text(info?.context) ?? "",
       model: text(info?.model) ?? "",
     });
-    view.update({ ...savedInfo(info), status: "finished", agent: undefined, taskId: undefined });
+    view.update({ ...savedInfo(info), status: "finished", agent: undefined, taskIds: undefined });
     return { ...view, close: async () => (await view.close(), board.close()) };
   } catch (error) {
     board.close();

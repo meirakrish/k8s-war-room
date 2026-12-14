@@ -11,3 +11,5 @@ coverage/
 .idea/
 .vscode/
 runs/
+# macOS folder settings
+.DS_Store

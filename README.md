@@ -58,6 +58,10 @@ starting with `kube-`), one after another, onto one board. A namespace that cann
 example, is reported and skipped. `LLM_MODEL` and `OLLAMA_HOST` change the model and where Ollama runs. Only
 `qwen3.5:9b` has been tried.
 
+Agents work one after the other, and each runs up to 2 of its own tasks at once (`WAR_ROOM_PARALLEL` changes the number).
+This is faster only if Ollama generates that many requests at once, so start it with `OLLAMA_NUM_PARALLEL=2`; otherwise the
+second request waits in a queue. `node scripts/parallel-probe.ts` shows which of the two you have.
+
 ### Watching a run
 
 `pnpm war-room` **opens the live view in your browser** when it starts, and prints the same link,

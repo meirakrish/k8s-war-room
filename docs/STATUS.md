@@ -39,9 +39,8 @@ Triage (code) ──tasks──▶ board (board-mcp) ◀──findings── Log
 
 ## Order of work
 
-1. **Agents in parallel.** Run one agent's tasks together, keeping the agents in order. First measure whether Ollama serves
-   requests at the same time (`OLLAMA_NUM_PARALLEL`), or there is nothing to gain. The page must then track a set of
-   running tasks, not the single `runningTaskId`.
+1. **Agents in parallel** (done). One live run of each on minikube: 512 s for 19 tasks with 2 at once, 580 s for 16 tasks
+   one at a time (about 27 s and 36 s a task). The model did not make the same tasks in both, and it was one run each.
 2. **Evaluation:** the items under "Where evaluation and web tuning stand", then chaos runs with new kinds of breakage.
 
 ## The page, third version: a timeline
@@ -140,10 +139,11 @@ Both came from questions about that run (why one agent at a time, why slow, why 
   `gateway` proposal that the reviewer had to block. The cost: `ledger`, `checkout` and `notifier` no longer get a `manual`
   proposal, so those cards have no proposal panel.
 
-**Speed, in short.** One agent works at a time (`war-room.ts` loops agent by agent, task by task). Almost all the time is the
-local model: thinking is on (`think: true`, which we needed), each run is 2 to 4 calls that re-send the whole conversation,
-and a task with no result is tried twice. Independent tasks could run together, but one Ollama model shares one GPU and the
-page assumes a single running task (`runningTaskId`), so that needs the page to track a set first. Not done.
+**Speed, in short.** One agent works at a time, and runs up to 2 of its tasks together (`WAR_ROOM_PARALLEL`,
+`src/agents/parallel.ts`). Almost all the time is the local model: thinking is on (`think: true`, which we needed), each run
+is 2 to 4 calls that re-send the whole conversation, and a task with no result is tried twice. Measured with
+`scripts/parallel-probe.ts` (`qwen3.5:9b`, two 200-token requests): 16.0 s on 1 slot, 10.6 s on 2 (`OLLAMA_NUM_PARALLEL=2`),
+so 1.57x for two requests. Whole runs are timed under "Order of work".
 
 **First full run (minikube, `shop` and `billing`):** no task was left without a result. The remediator proposed a memory limit
 of 256Mi for `recommender` and an image fix for `payments`, and the reviewer said `ok` to both. For `gateway` it proposed

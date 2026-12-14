@@ -57,15 +57,14 @@ const NAMESPACE = /Namespace: ([^,\s]+)/;
 const POD = /Pod: ([^,\s]+)/;
 
 /**
- * Only one agent runs at a time, so a task the board calls inProgress is being worked on only if it is the task the run
- * is on. Any other one was given up on.
+ * A task the board calls inProgress is being worked on only if the run names it as running. Any other one was given up on.
  */
-const stateOfTask = (task: Task, runningTaskId: string | undefined): PodState =>
+const stateOfTask = (task: Task, runningTaskIds: readonly string[]): PodState =>
   task.status === "closed"
     ? "done"
     : task.status === "open"
       ? "waiting"
-      : task.id === runningTaskId
+      : runningTaskIds.includes(task.id)
         ? "working"
         : "stalled";
 
@@ -94,8 +93,8 @@ function twoParts(text: string, first: string, second: string): [string, string]
   return match ? [match[1] ?? "", match[2] ?? ""] : [text, ""];
 }
 
-function taskView(task: Task, posts: readonly Post[], runningTaskId: string | undefined): PodTaskView {
-  const status = stateOfTask(task, runningTaskId);
+function taskView(task: Task, posts: readonly Post[], runningTaskIds: readonly string[]): PodTaskView {
+  const status = stateOfTask(task, runningTaskIds);
   const base = { id: task.id, agent: task.forAgent, status };
   if (status !== "done") {
     return { ...base, kind: "pending" };
@@ -137,7 +136,7 @@ function stateOf(tasks: readonly PodTaskView[]): PodState {
 export function buildPodViews(
   tasks: readonly Task[],
   posts: readonly Post[],
-  options: { runningTaskId?: string | undefined } = {},
+  options: { runningTaskIds?: readonly string[] | undefined } = {},
 ): PodView[] {
   const groups = new Map<string, { namespace: string; pod: string; tasks: Task[] }>();
   for (const task of tasks) {
@@ -150,7 +149,7 @@ export function buildPodViews(
   return [...groups.values()].map(({ namespace, pod, tasks: own }) => {
     // the pod's facts are in the task Triage wrote, not in a lookup, a remediation or a review task
     const source = (own.find((t) => t.forAgent === "logs" || t.forAgent === "events") ?? own[0])!.description;
-    const views = own.map((task) => taskView(task, posts, options.runningTaskId));
+    const views = own.map((task) => taskView(task, posts, options.runningTaskIds ?? []));
     const state = stateOf(views);
 
     return {

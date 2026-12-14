@@ -23,6 +23,7 @@ import { createLookupTask } from "./agents/lookup.ts";
 import { createRemediationTasks } from "./agents/remediation.ts";
 import { createReviewTasks } from "./agents/review.ts";
 import { createWorkers } from "./agents/roster.ts";
+import { parseParallel, runWithLimit } from "./agents/parallel.ts";
 
 const serverPort = 5555;
 // Each run is saved in its own file here, named by the time it started.
@@ -55,6 +56,7 @@ if (mode.kind === "replay") {
 
 // llm-kit turns thinking off by default. With it off, qwen3.5 sometimes returned an empty reply instead of a tool call.
 const { context, verbose } = parseCliArgs(process.argv, process.env);
+const parallel = parseParallel(process.env);
 
 const llm = await createLlmClient(resolveLlmConfig(), { think: true });
 console.log("Model:", llm.model);
@@ -161,6 +163,9 @@ if (scans.every((scan) => scan.error)) {
 // Throws when BRAVE_API_KEY is missing, before any agent starts.
 const agents = createWorkers({ context, skills, apiKey: process.env.BRAVE_API_KEY ?? "" });
 
+// The tasks being worked on right now, for the page.
+const running = new Set<string>();
+
 for (const { name: agent, systemPrompt, tools: buildTools } of agents) {
   // The remediator and the reviewer come last. Their tasks are made when their turn comes: the remediator's once everything
   // else is known about a pod, the reviewer's once there is a proposal.
@@ -174,12 +179,15 @@ for (const { name: agent, systemPrompt, tools: buildTools } of agents) {
       console.log(`review task ${id} is waiting for the reviewer`);
     }
   }
-  for (const task of await board.listOpenTasks(agent)) {
+  // One agent at a time, because each depends on what the ones before it posted. Its own tasks do not, so a few run at once.
+  update({ agent });
+  await runWithLimit(await board.listOpenTasks(agent), parallel, async (task) => {
     const claimRes: boolean = await board.claimTask(agent, task.id);
     if (!claimRes) {
-      continue;
+      return;
     }
-    update({ agent, taskId: task.id });
+    running.add(task.id);
+    update({ taskIds: [...running] });
 
     const system = systemPrompt(skillsDesc);
     const tools = buildTools({ board, task });
@@ -213,11 +221,12 @@ for (const { name: agent, systemPrompt, tools: buildTools } of agents) {
         console.log(`agent[${agent}] finished task ${task.id}, so lookup task ${lookupTaskId} is waiting for web`);
       }
     }
-    update({ taskId: undefined });
-  }
+    running.delete(task.id);
+    update({ taskIds: [...running] });
+  });
 }
 
-update({ status: "finished", agent: undefined, taskId: undefined });
+update({ status: "finished", agent: undefined, taskIds: [] });
 console.log(`\n${formatBoard(await board.listAllTasks(), await board.listAllPosts())}`);
 // The evaluation starts the script with --exit-when-done: it needs the run to end, not to stay on the page.
 if (process.argv.includes("--exit-when-done")) {

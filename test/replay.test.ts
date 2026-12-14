@@ -22,7 +22,7 @@ async function savedRun(
     startedAt: "2026-12-05T10:00:00.000Z",
     status: "investigating",
     agent: "logs",
-    taskId: "gone",
+    taskIds: ["gone"],
     scans: [{ namespace: "shop", pods: 6, unhealthy: 4 }],
     cluster: { version: "v1.37.0", nodes: [{ name: "minikube", roles: ["control-plane"], ready: true }], problems: [] },
   },
@@ -67,7 +67,7 @@ describe("startReplay", () => {
 
     expect(view.current()).toMatchObject({ status: "finished" });
     expect(view.current().agent).toBeUndefined();
-    expect(view.current().taskId).toBeUndefined();
+    expect(view.current().taskIds).toBeUndefined();
   });
 
   it("takes the context, the model, the start time, the namespaces and the cluster from what was saved", async () => {

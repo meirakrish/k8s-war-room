@@ -87,13 +87,13 @@ export const startViewServer = async (
         }
       } else if (pathname === "/api/pods" && req.method === "GET") {
         try {
-          // nothing is being worked on once the run has finished, whatever task it last named
-          const runningTaskId = run.status === "investigating" ? run.taskId : undefined;
+          // nothing is being worked on once the run has finished, whatever tasks it last named
+          const runningTaskIds = run.status === "investigating" ? run.taskIds : undefined;
           const tasks = await board.listAllTasks();
           const posts = await board.listAllPosts();
           // a proposal is shown on its pod's card, and its command is worked out here, only for an approved one
           const attached = attachProposals(
-            buildPodViews(tasks, posts, { runningTaskId }),
+            buildPodViews(tasks, posts, { runningTaskIds }),
             proposalStatuses(tasks, posts, run.context),
           );
           // a saved run, shown again, cannot be approved
