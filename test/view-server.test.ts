@@ -1,3 +1,4 @@
+import { request } from "node:http";
 import { networkInterfaces } from "node:os";
 import { afterEach, describe, expect, it } from "vitest";
 import { createMemoryBoard } from "../src/board/memory.ts";
@@ -479,5 +480,88 @@ describe("startViewServer: GET /api/skills", () => {
 
     expect(await response.json()).toEqual({ skills });
     await server.close();
+  });
+});
+
+describe("POST /api/rescan", () => {
+  const headers = { "x-war-room": "rescan" };
+
+  async function startRescannable() {
+    const calls: number[] = [];
+    const server = await startViewServer(createMemoryBoard(), 0, undefined, [], () => calls.push(1));
+    closers.push(server.close);
+    const post = (sent: Record<string, string> = headers) =>
+      fetch(new URL("/api/rescan", server.url), { method: "POST", headers: sent });
+    return { ...server, calls, post };
+  }
+
+  it("starts one rescan when the run has finished, and resets the run", async () => {
+    const { post, calls, update, current } = await startRescannable();
+    update({ status: "finished", scans: [{ namespace: "shop", pods: 1, unhealthy: 1 }] });
+
+    expect((await post()).status).toBe(202);
+    expect((await post()).status).toBe(409);
+    expect(calls).toHaveLength(1);
+    expect(current()).toMatchObject({ status: "scanning", scans: [] });
+  });
+
+  it("refuses while a check is running", async () => {
+    const { post, calls } = await startRescannable();
+
+    expect((await post()).status).toBe(409);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("refuses a request without the header, which is all another web page can send", async () => {
+    const { post, calls, update } = await startRescannable();
+    update({ status: "finished" });
+
+    expect((await post({})).status).toBe(403);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("refuses another host name, which a page could point at this address", async () => {
+    const { url, calls, update } = await startRescannable();
+    update({ status: "finished" });
+
+    const status = await new Promise<number | undefined>((done) => {
+      const sent = { ...headers, host: "evil.example" };
+      request(new URL("/api/rescan", url), { method: "POST", headers: sent }, (res) => done(res.statusCode)).end();
+    });
+
+    expect(status).toBe(403);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("is not there for a saved run, which cannot be rescanned", async () => {
+    const { at } = await start();
+
+    expect((await fetch(at("/api/rescan"), { method: "POST", headers })).status).toBe(405);
+  });
+});
+
+describe("POST /api/stop", () => {
+  async function startStoppable() {
+    const server = await startViewServer(createMemoryBoard(), 0, undefined, [], () => {});
+    closers.push(server.close);
+    const post = (action: string) =>
+      fetch(new URL("/api/stop", server.url), { method: "POST", headers: { "x-war-room": action } });
+    return { ...server, post };
+  }
+
+  it("asks a running check to stop", async () => {
+    const { post, current } = await startStoppable();
+
+    expect((await post("stop")).status).toBe(202);
+    expect(current().stopRequested).toBe(true);
+  });
+
+  it("refuses when nothing is running, and without its own header", async () => {
+    const { post, update, current } = await startStoppable();
+
+    expect((await post("rescan")).status).toBe(403);
+    update({ status: "finished" });
+    expect((await post("stop")).status).toBe(409);
+    expect(current().stopRequested).toBeUndefined();
   });
 });

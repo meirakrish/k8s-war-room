@@ -7,6 +7,7 @@ import { runAgentLoop, type LoopOptions, type LoopResult } from "./agents/loop.t
 import { runWithRetry } from "./agents/retry.ts";
 import { scanNamespaces } from "./agents/scan.ts";
 import { createMcpBoard } from "./mcp/board-client.ts";
+import { createSwappableBoard } from "./board/swappable.ts";
 import { formatBoard } from "./board/view.ts";
 import { getClusterInfo } from "./k8s/cluster.ts";
 import { listNamespaces } from "./k8s/namespaces.ts";
@@ -68,25 +69,31 @@ console.log("Model:", llm.model);
 const skillsDesc = describeSkills(skills);
 // The board lives in board-mcp, started here as a child process. It is kept in a file of its own in runs/, named by the
 // time the run started, so the whole run survives and can be shown again with --replay. `--no-save` or WAR_ROOM_SAVE=0 keeps
-// it in memory instead.
+// it in memory instead. A rescan is a new run: a new board in a new file.
 const saving = !process.argv.includes("--no-save") && process.env.WAR_ROOM_SAVE !== "0";
-const run = saving ? createRunBoard(runsDir) : undefined;
-run?.board.close(); // the file is made; board-mcp opens it
-const board = await createMcpBoard(
-  new StdioClientTransport({
-    command: process.execPath,
-    args: [
-      "--disable-warning=ExperimentalWarning",
-      join(import.meta.dirname, "mcp", "board-main.ts"),
-      ...(run ? [run.path] : []),
-    ],
-  }),
-);
-if (run) console.log("Saving this run to", run.path);
+async function openBoard() {
+  const run = saving ? createRunBoard(runsDir) : undefined;
+  run?.board.close(); // the file is made; board-mcp opens it
+  const client = await createMcpBoard(
+    new StdioClientTransport({
+      command: process.execPath,
+      args: [
+        "--disable-warning=ExperimentalWarning",
+        join(import.meta.dirname, "mcp", "board-main.ts"),
+        ...(run ? [run.path] : []),
+      ],
+    }),
+  );
+  if (run) console.log("Saving this run to", run.path);
+  return { client, path: run?.path };
+}
+let current = await openBoard();
+const swappable = createSwappableBoard(current.client);
+const board = swappable.board;
 
-const view = await startViewServer(board, serverPort, { context, model: llm.model }, skills).catch(
+const view = await startViewServer(board, serverPort, { context, model: llm.model }, skills, () => void rescan()).catch(
   async (error: NodeJS.ErrnoException) => {
-    await board.close();
+    await current.client.close();
     if (error.code !== "EADDRINUSE") throw error;
     console.error(`Port ${serverPort} is already in use. Is another war-room run still open? Stop it with Ctrl+C.`);
     process.exit(1);
@@ -95,7 +102,7 @@ const view = await startViewServer(board, serverPort, { context, model: llm.mode
 // What is known about the run is saved in the same file as it changes, so a saved run can be shown with its header.
 const update = (patch: Parameters<typeof view.update>[0]): void => {
   view.update(patch);
-  if (run) saveRunInfo(run.path, { ...view.current() });
+  if (current.path) saveRunInfo(current.path, { ...view.current() });
 };
 update({}); // the context, the model and the start time
 const viewLink = view.url;
@@ -109,7 +116,7 @@ if (wantsBrowser(process.argv, process.env) && !openInBrowser(viewLink)) {
 process.once("SIGINT", async () => {
   console.log("\nCtrl+C detected. Cleaning up...");
   await view.close();
-  await board.close(); // ends the board-mcp child process
+  await current.client.close(); // ends the board-mcp child process
   process.exit(0);
 });
 
@@ -127,130 +134,165 @@ function printTranscript(result: LoopResult): void {
   }
 }
 
-/** Ends the run before any agent starts: closes the view and the board process, so nothing is left running. */
-async function stopBeforeAgents(message: string, exitCode: number): Promise<never> {
-  (exitCode === 0 ? console.log : console.error)(message);
-  await view.close();
-  await board.close();
-  process.exit(exitCode);
-}
-
-// The version and the nodes are for the header. Whatever cannot be read is explained there, and the run goes on.
-void getClusterInfo({ context }).then((cluster) => update({ cluster }));
-
-// Every namespace that is not a system one is scanned, one after another, onto the same board.
-const namespaces = await listNamespaces({ context }).catch((error: Error) => stopBeforeAgents(error.message, 1));
-if (namespaces.length === 0) {
-  await stopBeforeAgents(`No namespaces to scan in context "${context}" (system namespaces are skipped).`, 0);
-}
-
-// Triage reads the pods through the same tool a model would use, so each namespace is checked the same way.
-console.log(`triage is scanning ${namespaces.length} namespace(s) in context "${context}": ${namespaces.join(", ")}`);
-const scans = await scanNamespaces({
-  board,
-  namespaces,
-  listPods: async (namespace) => JSON.parse(String(await listPodsTool({ context }).invoke({ namespace }))),
-});
-for (const { namespace, pods, unhealthy, error } of scans) {
-  console.log(
-    error ? `  ${namespace}: could not be scanned: ${error}` : `  ${namespace}: ${pods} pods, ${unhealthy} unhealthy`,
-  );
-}
-update({ scans, status: "investigating" });
-if (scans.every((scan) => scan.error)) {
-  await stopBeforeAgents("Triage could not scan any namespace, so there is nothing to investigate.", 1);
-}
-
-// The image, CPU and memory of each unhealthy pod, for the page. Read now, so a saved run has them too.
-const unhealthyPods = buildPodViews(await board.listAllTasks(), []);
-update({
-  workloads: await collectPodSpecs(unhealthyPods, (namespace, name) => readWorkload(namespace, name, { context })),
-});
-
-// When each pod started. A namespace that cannot be read again shows no uptime, and the run goes on.
-const starts = await Promise.all(
-  namespaces.map((namespace) =>
-    readPodList(namespace, { context }).then(
-      (list) => startTimes(namespace, list),
-      () => ({}),
-    ),
-  ),
-);
-update({ podStarts: Object.assign({}, ...starts) });
-
-// What differs between the model agents (see roster.ts). Everything else (claim, run, retry, check) is the same for all.
-// Throws when BRAVE_API_KEY is missing, before any agent starts.
-const agents = createWorkers({ context, skills, apiKey: process.env.BRAVE_API_KEY ?? "" });
-
-// The tasks being worked on right now, for the page.
-const running = new Set<string>();
-
-for (const { name: agent, systemPrompt, tools: buildTools } of agents) {
-  // The remediator and the reviewer come last. Their tasks are made when their turn comes: the remediator's once everything
-  // else is known about a pod, the reviewer's once there is a proposal.
-  if (agent === "remediator") {
-    for (const id of await createRemediationTasks(board)) {
-      console.log(`remediation task ${id} is waiting for the remediator`);
-    }
+/** Why a check of the cluster ended before any agent started. `exitCode` 0 means there was nothing to do. */
+class Stopped extends Error {
+  readonly exitCode: number;
+  constructor(message: string, exitCode: number) {
+    super(message);
+    this.exitCode = exitCode;
   }
-  if (agent === "reviewer") {
-    for (const id of await createReviewTasks(board)) {
-      console.log(`review task ${id} is waiting for the reviewer`);
-    }
+}
+
+/** One check of the cluster, from Triage to the Reviewer, onto the board as it is now. */
+async function investigate(): Promise<void> {
+  // The version and the nodes are for the header. Whatever cannot be read is explained there, and the run goes on.
+  void getClusterInfo({ context }).then((cluster) => update({ cluster }));
+
+  // Every namespace that is not a system one is scanned, one after another, onto the same board.
+  const namespaces = await listNamespaces({ context }).catch((error: Error) => {
+    throw new Stopped(error.message, 1);
+  });
+  if (namespaces.length === 0) {
+    throw new Stopped(`No namespaces to scan in context "${context}" (system namespaces are skipped).`, 0);
   }
-  // One agent at a time, because each depends on what the ones before it posted. Its own tasks do not, so a few run at once.
-  update({ agent });
-  await runWithLimit(await board.listOpenTasks(agent), parallel, async (task) => {
-    const claimRes: boolean = await board.claimTask(agent, task.id);
-    if (!claimRes) {
-      return;
-    }
-    running.add(task.id);
-    update({ taskIds: [...running] });
 
-    const system = systemPrompt(skillsDesc);
-    const tools = buildTools({ board, task });
-
-    const loopOptions: LoopOptions = {
-      llm,
-      system,
-      task: task.description,
-      tools,
-      maxSteps: 10,
-    };
-    console.log(`agent[${agent}] is working on task ${task.id}...`);
-    // submit_finding and submit_hypothesis complete the task, so a closed task means the result is on the board.
-    const isDone = async () => (await board.listAllTasks()).some((t) => t.id === task.id && t.status === "closed");
-    const result = await runWithRetry(
-      () => runAgentLoop(loopOptions),
-      isDone,
-      (why, attempt) => console.warn(`agent[${agent}], task ${task.id}, attempt ${attempt} of 2: ${why}`),
+  // Triage reads the pods through the same tool a model would use, so each namespace is checked the same way.
+  console.log(`triage is scanning ${namespaces.length} namespace(s) in context "${context}": ${namespaces.join(", ")}`);
+  const scans = await scanNamespaces({
+    board,
+    namespaces,
+    listPods: async (namespace) => JSON.parse(String(await listPodsTool({ context }).invoke({ namespace }))),
+  });
+  for (const { namespace, pods, unhealthy, error } of scans) {
+    console.log(
+      error ? `  ${namespace}: could not be scanned: ${error}` : `  ${namespace}: ${pods} pods, ${unhealthy} unhealthy`,
     );
+  }
+  update({ scans, status: "investigating" });
+  if (scans.every((scan) => scan.error)) {
+    throw new Stopped("Triage could not scan any namespace, so there is nothing to investigate.", 1);
+  }
 
-    if (result) printTranscript(result);
+  // The image, CPU and memory of each unhealthy pod, for the page. Read now, so a saved run has them too.
+  const unhealthyPods = buildPodViews(await board.listAllTasks(), []);
+  update({
+    workloads: await collectPodSpecs(unhealthyPods, (namespace, name) => readWorkload(namespace, name, { context })),
+  });
 
-    if (!(await isDone())) {
-      console.warn(`task ${task.id} got no result, so it stays in progress`);
-    }
+  // When each pod started. A namespace that cannot be read again shows no uptime, and the run goes on.
+  const starts = await Promise.all(
+    namespaces.map((namespace) =>
+      readPodList(namespace, { context }).then(
+        (list) => startTimes(namespace, list),
+        () => ({}),
+      ),
+    ),
+  );
+  update({ podStarts: Object.assign({}, ...starts) });
 
-    const foundTask = (await board.listAllTasks()).find((t) => t.id === task.id && t.status === "closed");
-    if (foundTask) {
-      const lookupTaskId = await createLookupTask(board, foundTask);
-      if (typeof lookupTaskId !== "undefined") {
-        console.log(`agent[${agent}] finished task ${task.id}, so lookup task ${lookupTaskId} is waiting for web`);
+  // What differs between the model agents (see roster.ts). Everything else (claim, run, retry, check) is the same for all.
+  // Throws when BRAVE_API_KEY is missing, before any agent starts.
+  const agents = createWorkers({ context, skills, apiKey: process.env.BRAVE_API_KEY ?? "" });
+
+  // The tasks being worked on right now, for the page.
+  const running = new Set<string>();
+
+  for (const { name: agent, systemPrompt, tools: buildTools } of agents) {
+    // Stop lets the tasks that are running finish: nothing new starts after it.
+    if (view.current().stopRequested) break;
+    // The remediator and the reviewer come last. Their tasks are made when their turn comes: the remediator's once everything
+    // else is known about a pod, the reviewer's once there is a proposal.
+    if (agent === "remediator") {
+      for (const id of await createRemediationTasks(board)) {
+        console.log(`remediation task ${id} is waiting for the remediator`);
       }
     }
-    running.delete(task.id);
-    update({ taskIds: [...running] });
-  });
+    if (agent === "reviewer") {
+      for (const id of await createReviewTasks(board)) {
+        console.log(`review task ${id} is waiting for the reviewer`);
+      }
+    }
+    // One agent at a time, because each depends on what the ones before it posted. Its own tasks do not, so a few run at once.
+    update({ agent });
+    await runWithLimit(await board.listOpenTasks(agent), parallel, async (task) => {
+      if (view.current().stopRequested) return;
+      const claimRes: boolean = await board.claimTask(agent, task.id);
+      if (!claimRes) {
+        return;
+      }
+      running.add(task.id);
+      update({ taskIds: [...running] });
+
+      const system = systemPrompt(skillsDesc);
+      const tools = buildTools({ board, task });
+
+      const loopOptions: LoopOptions = {
+        llm,
+        system,
+        task: task.description,
+        tools,
+        maxSteps: 10,
+      };
+      console.log(`agent[${agent}] is working on task ${task.id}...`);
+      // submit_finding and submit_hypothesis complete the task, so a closed task means the result is on the board.
+      const isDone = async () => (await board.listAllTasks()).some((t) => t.id === task.id && t.status === "closed");
+      const result = await runWithRetry(
+        () => runAgentLoop(loopOptions),
+        isDone,
+        (why, attempt) => console.warn(`agent[${agent}], task ${task.id}, attempt ${attempt} of 2: ${why}`),
+      );
+
+      if (result) printTranscript(result);
+
+      if (!(await isDone())) {
+        console.warn(`task ${task.id} got no result, so it stays in progress`);
+      }
+
+      const foundTask = (await board.listAllTasks()).find((t) => t.id === task.id && t.status === "closed");
+      if (foundTask) {
+        const lookupTaskId = await createLookupTask(board, foundTask);
+        if (typeof lookupTaskId !== "undefined") {
+          console.log(`agent[${agent}] finished task ${task.id}, so lookup task ${lookupTaskId} is waiting for web`);
+        }
+      }
+      running.delete(task.id);
+      update({ taskIds: [...running] });
+    });
+  }
+
+  update({ status: "finished", agent: undefined, taskIds: [] });
+  console.log(`\n${formatBoard(await board.listAllTasks(), await board.listAllPosts())}`);
 }
 
-update({ status: "finished", agent: undefined, taskIds: [] });
-console.log(`\n${formatBoard(await board.listAllTasks(), await board.listAllPosts())}`);
+/** A new run on a new, empty board. The view stays, and so does the earlier run's file. */
+async function rescan(): Promise<void> {
+  console.log("\nRescanning...");
+  try {
+    const previous = current;
+    current = await openBoard();
+    swappable.replace(current.client);
+    await previous.client.close();
+    update({});
+    await investigate();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(message);
+    update({ status: "finished", agent: undefined, taskIds: [], error: message });
+  }
+}
+
+await investigate().catch(async (error: unknown) => {
+  if (!(error instanceof Stopped)) throw error;
+  (error.exitCode === 0 ? console.log : console.error)(error.message);
+  await view.close();
+  await current.client.close();
+  process.exit(error.exitCode);
+});
+
 // The evaluation starts the script with --exit-when-done: it needs the run to end, not to stay on the page.
 if (process.argv.includes("--exit-when-done")) {
   await view.close();
-  await board.close();
+  await current.client.close();
   process.exit(0);
 }
 // The view server keeps the script running, so the page stays readable after the agents are done.

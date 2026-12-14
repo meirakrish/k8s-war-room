@@ -86,7 +86,7 @@ describe("addTimeline: the resolution", () => {
       expect(label({ proposal: proposal(state) })).toBe("Fix by hand");
     }
     expect(label()).toBe("Fix by hand");
-    expect(view().resolution.title).toContain("out of memory");
+    expect(view().resolution.title).toBe("Out of memory");
   });
 
   it("says the investigation gave no result, when it gave none", () => {
@@ -114,5 +114,20 @@ describe("addTimeline: what the card shows under its title", () => {
     const { resolution } = view({ tasks: [] });
     expect(resolution.cause).toBeUndefined();
     expect(resolution.evidence).toBeUndefined();
+  });
+});
+
+describe("addTimeline: a scan that was stopped", () => {
+  const waiting: PodTaskView = { id: "t2", agent: "web", status: "waiting", kind: "pending" };
+
+  it("says so for a pod with a task that never ran", () => {
+    const stopped = addTimeline(pod({ tasks: [logs, waiting], state: "waiting" }), { finished: true, stopped: true });
+
+    expect(stopped.resolution.label).toBe("Stopped");
+    expect(stopped.timeline.map((step) => step.what)).toContain("Not run: the scan was stopped");
+  });
+
+  it("leaves a pod the team got through as it is", () => {
+    expect(addTimeline(pod(), { finished: true, stopped: true }).resolution.label).toBe("Fix by hand");
   });
 });

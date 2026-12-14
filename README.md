@@ -1,5 +1,10 @@
 # k8s-war-room
 
+A team of local AI agents that investigates the broken pods in a Kubernetes cluster, and shows what it found on a web page.
+Most tools of this kind are a command line. Here you start it from the terminal and follow the investigation in the browser.
+
+![A pod's page: its cause, the evidence and the command that would fix it](docs/images/pod-fix.png)
+
 ## The problem
 
 When a pod breaks in Kubernetes, the engineer on call has to find out why. That means checking several places and
@@ -27,11 +32,13 @@ for the web agent. Setup on macOS is below.
 pnpm install
 ollama pull qwen3.5:9b
 
-# a cluster with healthy pods and four broken ones (healthy.yaml first: it creates the namespace)
+# a cluster with healthy and broken pods (healthy.yaml first: it creates the namespace)
 minikube start -p war-room
 kubectl --context war-room apply -f cluster/healthy.yaml
 kubectl --context war-room apply -f cluster/broken.yaml
-kubectl --context war-room apply -f cluster/billing.yaml   # optional: a second namespace to scan
+kubectl --context war-room apply -f cluster/billing.yaml        # optional: a second namespace to scan
+kubectl --context war-room apply -f cluster/other-failures.yaml # optional: more kinds of failure
+kubectl --context war-room apply -f cluster/more-failures.yaml  # optional: and more, in a namespace of their own
 
 pnpm war-room --context war-room            # the team: live view in the browser, board printed at the end; Ctrl+C to stop
 pnpm war-room --context war-room --verbose  # the same, with the model's messages
@@ -64,34 +71,8 @@ second request waits in a queue. `node scripts/parallel-probe.ts` shows which of
 
 ### Watching a run
 
-`pnpm war-room` **opens the live view in your browser** when it starts, and prints the same link, <http://127.0.0.1:5555>.
-
-To not open a browser, pass `--no-open` or set `WAR_ROOM_OPEN=0` (in `.env`, for example). If no browser can be opened, the
-script says so and the link is in the terminal.
-
-- **Top bar.** **Skills** lists the runbooks, **Tools** what the agents can call, **Agents** who they are, and **Problems**
-  goes back to the pods. **Info** holds the context, the model, the cluster's version and nodes, and what was checked. Beside
-  the buttons is what the team is doing.
-- **Pods on the left.** Every unhealthy pod, under its namespace. The chosen pod and view are kept in the address, so a
-  reload comes back to them.
-- **The chosen pod.** Its Deployment, image, CPU and memory, uptime and restarts; then what it needs now (**Run the
-  command**, **Fix by hand**, or still in progress) with the cause, the evidence and, for a fix the reviewer passed, the
-  command with a Copy button; then how the team got there, one step for each agent. A web **hypothesis** is drawn apart from
-  a finding, with a dashed border and the words "unverified: from a web search".
-- **No result.** A task an agent took and gave up on, which the board still calls in progress, is shown as "no result", and
-  not as working. Only the tasks the run is on are working. This covers the remediator's and the
-  reviewer's tasks too: they are steps in a pod's pipeline and count in its tasks, so a pod is not done while a proposal is
-  still being made or reviewed, and a stuck one shows.
-
-The title, the summary and the filters stay pinned at the top while the pods scroll underneath them. On a narrow screen,
-where the sidebar sits above the content, they scroll with the page instead.
-
-The page refreshes every second, so you can watch the tasks being worked on. The script keeps serving it after the agents
-finish, until you press Ctrl+C.
-
-The view only reads the board and the run. It accepts connections from your own machine only, and shows everything as
-plain text, because findings quote log lines and a log can contain anything. A source link opens in a new tab and only
-`http` and `https` links are kept.
+`pnpm war-room` **opens the page in your browser** when it starts, and prints the same link, <http://127.0.0.1:5555>. To not
+open a browser, pass `--no-open` or set `WAR_ROOM_OPEN=0`. See [The page](#the-page).
 
 Part of a real run, as printed in the terminal:
 
@@ -141,6 +122,32 @@ pnpm test
 pnpm typecheck
 pnpm format:check
 ```
+
+## The page
+
+It refreshes every second, so you can watch the agents work, and it stays up after they finish, until you press Ctrl+C.
+
+- **Problems.** Every unhealthy pod on the left, under its namespace. For the chosen one: its Deployment, image, CPU and
+  memory, uptime and restarts; what it needs now (**Run the command**, **Fix by hand**, or still in progress) with the cause
+  and the evidence; then how the team got there, one step for each agent. A web **hypothesis** is drawn apart from a
+  finding, marked "unverified: from a web search". A task an agent gave up on shows as "no result".
+- **Skills, Tools, Agents.** The runbooks, what the agents can call, and who they are.
+- **Info.** The context, the model, the cluster's version and nodes, and what was checked.
+- **Stop.** While the team works, this starts no new task and lets the running ones finish. What was found stays on the
+  page.
+- **Rescan.** Once the team has finished, this checks the cluster again without restarting, as a new run with its own file
+  in `runs/`.
+
+A cause that no command can fix is left to you, with the evidence for it:
+
+![A pod that has to be fixed by hand: a volume that cannot be mounted](docs/images/pod-manual.png)
+
+The runbooks the agents follow can be read on the page:
+
+![The Skills page, with a runbook open](docs/images/skills.png)
+
+The page accepts connections from your own machine only, and shows everything as plain text, because findings quote log
+lines and a log can contain anything. A source link opens in a new tab, and only `http` and `https` links are kept.
 
 ## The agents
 
@@ -224,7 +231,8 @@ The page shows the command for a proposal the reviewer passed. The project does 
   quoted for a shell if it needs it. A field that does not belong to the chosen change is refused, not ignored.
 - **A proposal is aimed by its task, not by the model.** The namespace and the Deployment come from the task, fixed by code
   when the tool is made.
-- **The page only reads.** The server listens on this machine only and accepts no request that changes anything.
+- **The page cannot change the cluster.** The server listens on this machine only. Its one request that does anything is
+  Rescan, which reads the cluster again, and it needs a header another web page cannot send and the server's own host name.
 
 - **Read-only.** Every cluster call goes through one function that allows only `get`, `logs`, `describe` and `events`,
   runs `kubectl` without a shell, and always names the cluster context.
@@ -241,11 +249,18 @@ A skill is a short runbook for one kind of failure: how to recognize it, what to
 rules it out, and what the tools cannot show. Skills are plain files, one folder per skill (`skills/<name>/SKILL.md`),
 so adding one needs no code change.
 
-| Skill                 | Recognized by                               | Why it exists                                                                    |
-| --------------------- | ------------------------------------------- | -------------------------------------------------------------------------------- |
-| `oomkilled`           | last reason `OOMKilled`, exit code 137      | the pod shows `CrashLoopBackOff`; the real cause is only in the last termination |
-| `image-pull-error`    | reason `ErrImagePull` or `ImagePullBackOff` | the registry's words say which cause it is; the model must not guess a fix       |
-| `crashloop-app-error` | reason `Error`, exit code 1, restarts       | only a log line is a cause; an exit code alone is not                            |
+| Skill                 | For a pod that                                             |
+| --------------------- | ---------------------------------------------------------- |
+| `crashloop-app-error` | keeps exiting with an error                                |
+| `oomkilled`           | is killed for using too much memory                        |
+| `permission-denied`   | crashes because it may not write, open or listen           |
+| `probe-failure`       | is stopped from outside again and again                    |
+| `not-ready`           | is running and never becomes ready                         |
+| `image-pull-error`    | cannot pull its image                                      |
+| `missing-config`      | refers to a ConfigMap, a Secret or a key that is not there |
+| `unschedulable`       | fits on no node                                            |
+| `bad-command`         | names a program that cannot be started                     |
+| `volume-mount`        | waits for a volume that cannot be mounted                  |
 
 An agent sees only each skill's name and one-line description in its system prompt. When a description matches what it
 sees, it calls the `load_skill` tool and gets the full runbook. This keeps the prompt short, and the model reads a
@@ -262,7 +277,7 @@ is missing, or if the name does not match the folder.
 - A proposal the reviewer gave no verdict for, or blocked, gets no command, so the engineer would have to work it out by
   hand.
 - A small local model varies between runs and does not always follow a runbook completely.
-- `pod_logs` reads every regular container of a pod, each under its own label and cut to its own size. Init containers are not read.
+- `pod_logs` reads every regular container of a pod, each under its own label and cut to its own size, init containers first.
 - `board-mcp` trusts the agent name its client sends, which is acceptable only for a local, single-user setup.
 - The web agent sends the quoted log line to Brave Search. A log line can contain anything, including values you would
   not want to share, so do not run it against workloads whose logs are sensitive.
@@ -276,10 +291,9 @@ is missing, or if the name does not match the folder.
   and IP addresses are removed, so `could not connect to ledger-db:5432` is sent as `could not connect to`. A bare
   service name with no port, and a two-part name like `ledger-db.billing`, are not recognised, and so are still sent. The
   rule also takes out a short image tag such as `redis:7`, and any `word:123` pair such as `status:404`.
-- The live view exists only while the script runs, on port 5555, and has no login.
+- The page exists only while the script runs, on port 5555, and has no login.
 
 ## Next
 
-Persistent storage for the board (SQLite) so past incidents survive a restart (done), and evaluation runs (`pnpm eval`, see docs/STATUS.md) against
-deliberately broken clusters. The evaluation is also where the web agent's prompt
-gets tuned, on more than one pod.
+Services that match no ready pod, which leave every pod healthy and the application down. Evaluation runs (`pnpm eval`, see
+docs/STATUS.md) for the newer skills.

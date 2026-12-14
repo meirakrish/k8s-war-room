@@ -30,6 +30,8 @@ export const startViewServer = async (
   port: number,
   info: { context: string; model: string } = { context: "", model: "" },
   skills: readonly Skill[] = [],
+  /** Checks the cluster again. Left out for a saved run, and then the page offers no rescan. */
+  onRescan?: () => void,
 ): Promise<ViewServer> => {
   let run: RunInfo = { ...info, startedAt: new Date().toISOString(), status: "scanning", scans: [] };
   const update = (patch: Partial<RunInfo>): void => {
@@ -74,7 +76,10 @@ export const startViewServer = async (
           );
           const pods = attached.map((pod) => {
             const containers = pod.owner && run.workloads?.[`${pod.namespace}/${pod.owner.name}`];
-            const told = addTimeline(pod, { finished: run.status === "finished" });
+            const told = addTimeline(pod, {
+              finished: run.status === "finished",
+              stopped: run.stopRequested === true,
+            });
             const startedAt = run.podStarts?.[`${pod.namespace}/${pod.pod}`];
             return { ...told, ...(containers && { containers }), ...(startedAt && { startedAt }) };
           });
@@ -97,7 +102,32 @@ export const startViewServer = async (
         res.end(JSON.stringify(describeTeam()));
       } else if (pathname === "/api/run" && req.method === "GET") {
         res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(JSON.stringify({ run, header: describeRun(run) }));
+        res.end(JSON.stringify({ run, header: describeRun(run), canRescan: onRescan !== undefined }));
+      } else if ((pathname === "/api/rescan" || pathname === "/api/stop") && req.method === "POST" && onRescan) {
+        // The requests that make the script do something, so another web page must not be able to send them. A page of
+        // another origin cannot add this header without asking first, which is never allowed, and the Host check stops a
+        // name of its own that it has pointed at this address.
+        const action = pathname.slice("/api/".length);
+        const { port: own } = server.address() as { port: number };
+        const hosts = [`${hostname}:${own}`, `localhost:${own}`];
+        const reply = (status: number, text: string) => {
+          res.writeHead(status, { "Content-Type": "text/plain" });
+          res.end(text + "\n");
+        };
+        if (req.headers["x-war-room"] !== action || !hosts.includes(req.headers.host ?? "")) {
+          reply(403, "Forbidden");
+        } else if (action === "stop") {
+          if (run.status === "finished") return reply(409, "Nothing is running");
+          run = { ...run, stopRequested: true };
+          reply(202, "Stopping");
+        } else if (run.status !== "finished") {
+          reply(409, "A check is already running");
+        } else {
+          // reset before answering, so a second click finds a run that is not finished
+          run = { ...info, startedAt: new Date().toISOString(), status: "scanning", scans: [] };
+          reply(202, "Rescanning");
+          onRescan();
+        }
       } else if (req.method && req.method !== "GET") {
         res.writeHead(405, { "Content-Type": "text/plain" });
         res.end("Not Allowed\n");
