@@ -40,7 +40,7 @@ const hypothesis = {
 
 describe("createWorkers", () => {
   it("lists logs and events before web, and the remediator and the reviewer last, so each finds the tasks the others create", () => {
-    expect(workers().map((w) => w.name)).toEqual(["logs", "events", "web", "remediator", "reviewer"]);
+    expect(workers().map((w) => w.name)).toEqual(["logs", "events", "services", "web", "remediator", "reviewer"]);
   });
 
   it("throws when there is no API key, and names the variable", () => {

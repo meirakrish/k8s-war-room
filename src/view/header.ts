@@ -82,7 +82,9 @@ export function describeRun(run: RunInfo): RunHeader {
         ? { namespace: scan.namespace, text: `could not be scanned: ${scan.error}`, failed: true }
         : {
             namespace: scan.namespace,
-            text: `${plural(scan.pods, "pod")}, ${scan.unhealthy} unhealthy`,
+            text:
+              `${plural(scan.pods, "pod")}, ${scan.unhealthy} unhealthy` +
+              (scan.services ? `, ${plural(scan.services, "Service")} with no pods` : ""),
             failed: false,
           },
     ),

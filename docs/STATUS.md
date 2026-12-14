@@ -8,40 +8,52 @@ How we work is in [CLAUDE.md](../CLAUDE.md). How to run it is in the [README](..
 
 ## Where it stands
 
-`pnpm war-room` investigates the broken pods in every namespace that is not a system one, with a team that talks only through a board:
+`pnpm war-room` investigates the broken pods, and the Services with no pods behind them, in every namespace that is not a
+system one, with a team that talks only through a board:
 
 ```
-Triage (code) ──tasks──▶ board (board-mcp) ◀──findings── Logs, Events (models)
+Triage (code) ──tasks──▶ board (board-mcp) ◀──findings── Logs, Events, Services (models)
                               │  ▲
         lookup tasks (code) ──┘  └── hypotheses ── Web (model, Brave Search)
                               │  ▲
   remediation, review tasks ──┘  └── proposals ── Remediator, verdicts ── Reviewer (models)
                               │
-                              └──▶ live view in the browser (http://127.0.0.1:5555/?token=...)
-                                    approve ──▶ an engineer decision on the board, then the command
+                              └──▶ page in the browser (http://127.0.0.1:5555): Stop, Rescan, the command to copy
 ```
 
-| Done                                                                                          | Not done                                                           |
-| --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| Cluster tools: `list_pods`, `pod_logs`, `get_events` (read-only, input checked)               | Agents working in parallel                                         |
-| Skills: loader, `load_skill`, runbooks `oomkilled`, `image-pull-error`, `crashloop-app-error` | Chaos runs, and comparing models                                   |
-| Board: tasks and posts, in memory, served by `board-mcp` over stdio                           | Tuning the web agent's prompt (see the web agent)                  |
-| Agents: Triage (code), Logs, Events, with `submit_finding` and one retry                      | Applying an approved fix from the project (deliberately not built) |
-| Live view: cluster panel, namespace picker, one card for each pod (see below)                 |                                                                    |
-| Scan of every non-system namespace onto one board (`listNamespaces`, `scanNamespaces`)        |                                                                    |
-| Web agent: lookup tasks made by code, a fixed-query Brave search, `submit_hypothesis`         |                                                                    |
-| Phase C: Remediator, Reviewer, the approval endpoint and the proposal panel (see below)       |                                                                    |
-| Board saved in SQLite, one file for each run; `--list-runs`, `--replay`                       |                                                                    |
-| Evaluation harness (`pnpm eval`), with baseline runs                                          |                                                                    |
-| Page: a timeline for each pod, with what to do on top                                         |                                                                    |
+| Done                                                                                | Not done                                           |
+| ----------------------------------------------------------------------------------- | -------------------------------------------------- |
+| Cluster tools: `list_pods`, `pod_logs`, `get_events`, `get_workload`, `get_service` | Evaluation expectations for the newer failures     |
+| 12 skills                                                                           | Chaos runs, and comparing models                   |
+| Board over MCP, one SQLite file for each run; `--list-runs`, `--replay`             | A picker for earlier runs on the page (not wanted) |
+| Agents: Triage (code), Logs, Events, Services, Web, Remediator, Reviewer            | Fixes for init containers (they end as manual)     |
+| Tasks of one agent run in parallel                                                  | Applying a fix from the project (deliberately not) |
+| Init containers: diagnosed                                                          |                                                    |
+| Page: Problems, Skills, Tools, Agents, Info; Stop and Rescan                        |                                                    |
 
-1238 tests, none of which needs a cluster, a model or a network. CI runs typecheck, format check and tests on Node 22 and 24.
+The tests need no cluster, model or network. CI runs typecheck, format check and tests on Node 22 and 24.
+
+## Latest work (2026-12-14)
+
+- **The page was rebuilt** around a top bar (Problems, Skills, Tools, Agents, Info) with a grouped list on the left. The
+  token and the approval step were removed earlier (see below).
+- **New skills:** `permission-denied`, `not-ready`, `bad-command`, `volume-mount`, `dependency-unreachable` and
+  `service-no-endpoints`. Each picked correctly on a broken pod or Service in `cluster/`. None is in `pnpm eval` yet.
+- **Skill choice:** the Logs agent reads the logs first and must load a skill before submitting. Without "must" it skipped it.
+- **A program that could not be started** (`StartError`) has no log, so Triage gives it to the Events agent.
+- **Init containers:** Triage reports the one a pod is stuck on, not the containers waiting for it.
+- **Services with no endpoints:** code finds a Service whose selector matches no running pod; one whose pods exist and are
+  unready is left to the pod investigation. The Services agent compares labels. It has its own agent, so that no agent holds
+  tools it does not need. On the page it is listed as `service/<name>`.
+- **Rescan** is a new run on a new board and file, behind a swappable board so the view server is unchanged. **Stop** lets
+  running tasks finish. Both are POSTs that need a header another origin cannot send, and the server's own host name.
+- **Test workloads:** `cluster/more-failures.yaml`, in the `lab` namespace.
 
 ## Order of work
 
-1. **Agents in parallel** (done). One live run of each on minikube: 512 s for 19 tasks with 2 at once, 580 s for 16 tasks
-   one at a time (about 27 s and 36 s a task). The model did not make the same tasks in both, and it was one run each.
-2. **Evaluation:** the items under "Where evaluation and web tuning stand", then chaos runs with new kinds of breakage.
+1. **Evaluation:** add the failures in `cluster/more-failures.yaml` and `ledger`'s new skill to the expectations, then run
+   `pnpm eval`. The Logs prompt and many skills changed since the last scored runs.
+2. The items under "Where evaluation and web tuning stand", then chaos runs with new kinds of breakage.
 
 ## The page, third version: a timeline
 
@@ -358,7 +370,7 @@ from `main`, and open a pull request. CI runs on pull requests.
   including a container that never restarted (kubectl fails with "previous terminated container ... not found": seen on a real cluster).
   One container's error stays in its section; the tool fails only when no container has a log.
 - `cluster/multi.yaml`: a pod with a healthy `web` container and a crashing `sidecar`. The logs agent prompt now says to base the finding on the failing container and name it.
-- Not done: init containers; checking that the model names the right container (belongs to the evaluation harness).
+- Init containers were added later (see "Latest work"). Not done: checking that the model names the right container (belongs to the evaluation harness).
 
 ## Code checks in the reviewer (branch `reviewer-code-checks`)
 

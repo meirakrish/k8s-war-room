@@ -11,7 +11,8 @@ import { createSwappableBoard } from "./board/swappable.ts";
 import { formatBoard } from "./board/view.ts";
 import { getClusterInfo } from "./k8s/cluster.ts";
 import { listNamespaces } from "./k8s/namespaces.ts";
-import { listPodsTool, readPodList, readWorkload } from "./k8s/tools.ts";
+import { listPodsTool, readPodList, readServices, readWorkload } from "./k8s/tools.ts";
+import { unmatchedServices } from "./k8s/services.ts";
 import { collectPodSpecs, startTimes } from "./k8s/pod-specs.ts";
 import { buildPodViews } from "./view/pods.ts";
 import { describeSkills } from "./skills/describe.ts";
@@ -162,6 +163,10 @@ async function investigate(): Promise<void> {
     board,
     namespaces,
     listPods: async (namespace) => JSON.parse(String(await listPodsTool({ context }).invoke({ namespace }))),
+    listUnmatched: async (namespace) => {
+      const { services, pods } = await readServices(namespace, { context });
+      return unmatchedServices(services, pods);
+    },
   });
   for (const { namespace, pods, unhealthy, error } of scans) {
     console.log(

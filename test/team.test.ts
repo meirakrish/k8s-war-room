@@ -5,7 +5,15 @@ describe("describeTeam", () => {
   const { agents, tools } = describeTeam();
 
   it("lists Triage and the model agents, each with a role", () => {
-    expect(agents.map((a) => a.name)).toEqual(["triage", "logs", "events", "web", "remediator", "reviewer"]);
+    expect(agents.map((a) => a.name)).toEqual([
+      "triage",
+      "logs",
+      "events",
+      "services",
+      "web",
+      "remediator",
+      "reviewer",
+    ]);
     expect(agents.every((a) => a.role)).toBe(true);
   });
 

@@ -3,7 +3,7 @@
 // remediator comes after them: its tasks are made once everything else is known about a pod. The reviewer is last: its
 // tasks are made once the remediator has delivered a proposal.
 import { submitFindingTool, submitHypothesisTool } from "../board/tools.ts";
-import { eventsTool, podLogsTool, readWorkload, workloadTool } from "../k8s/tools.ts";
+import { eventsTool, podLogsTool, readWorkload, serviceTool, workloadTool } from "../k8s/tools.ts";
 import { proposeFixTool } from "../remediation/tools.ts";
 import { submitReviewTool } from "../remediation/review.ts";
 import { proposalChecker } from "../remediation/checks.ts";
@@ -11,6 +11,7 @@ import type { Skill } from "../skills/loader.ts";
 import { loadSkillTool } from "../skills/tool.ts";
 import { webSearchTool } from "../web/tools.ts";
 import { eventsSystemPrompt } from "./events.ts";
+import { servicesSystemPrompt } from "./services.ts";
 import { logsSystemPrompt } from "./logs.ts";
 import { queryFromLookupTask } from "./lookup.ts";
 import { remediationTarget } from "./remediation.ts";
@@ -36,6 +37,7 @@ export const createWorkers = (opts: RosterOptions): WorkerAgent[] => {
 
   const logs = podLogsTool({ context: opts.context });
   const events = eventsTool({ context: opts.context });
+  const service = serviceTool({ context: opts.context });
 
   return [
     {
@@ -54,6 +56,15 @@ export const createWorkers = (opts: RosterOptions): WorkerAgent[] => {
         events,
         loadSkillTool(opts.skills),
         submitFindingTool({ board, agent: "events", taskId: task.id }),
+      ],
+    },
+    {
+      name: "services",
+      systemPrompt: servicesSystemPrompt,
+      tools: ({ board, task }) => [
+        service,
+        loadSkillTool(opts.skills),
+        submitFindingTool({ board, agent: "services", taskId: task.id }),
       ],
     },
     {

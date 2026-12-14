@@ -21,6 +21,7 @@ export interface Team {
 const ROLES: Record<string, string> = {
   logs: "Reads the logs of a pod whose container has run, and reports the cause with its evidence.",
   events: "Reads the events of a pod that never started, and reports the cause with its evidence.",
+  services: "Looks into a Service that no pod is behind, by comparing what it selects with the pods' labels.",
   web: "Searches the web for an error the others quoted. Its explanation is marked unverified.",
   remediator: "Reads the Deployment and proposes a fix. It changes nothing.",
   reviewer: "Checks the proposal against the Deployment, and passes or blocks it.",

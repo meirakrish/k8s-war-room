@@ -43,6 +43,8 @@ export interface PodView {
   lastReason?: string;
   exitCode?: number;
   restarts?: number;
+  /** Set when this is not a pod but a Service no pod is behind: the labels it selects. `pod` is then `service/<name>`. */
+  selector?: string;
   state: PodState;
   /** Triage, which is always done, then one step for each task. */
   steps: { label: string; status: PodState }[];
@@ -55,6 +57,7 @@ export interface PodView {
 // nor a pod name has a comma or a space.
 const NAMESPACE = /Namespace: ([^,\s]+)/;
 const POD = /Pod: ([^,\s]+)/;
+const SERVICE = /Service: ([^,\s]+)/;
 
 /**
  * A task the board calls inProgress is being worked on only if the run names it as running. Any other one was given up on.
@@ -81,7 +84,8 @@ const number = (text: string | undefined): number | undefined => (text === undef
 function podOf(task: Task): { namespace: string; pod: string; key: string } {
   const head = task.description.split("\n")[0] ?? "";
   const namespace = capture(NAMESPACE, head);
-  const pod = capture(POD, head);
+  const service = capture(SERVICE, head);
+  const pod = capture(POD, head) ?? (service && `service/${service}`);
   return namespace && pod
     ? { namespace, pod, key: `${namespace}/${pod}` }
     : { namespace: "unknown", pod: `task ${task.id}`, key: `task:${task.id}` };
@@ -148,7 +152,7 @@ export function buildPodViews(
 
   return [...groups.values()].map(({ namespace, pod, tasks: own }) => {
     // the pod's facts are in the task Triage wrote, not in a lookup, a remediation or a review task
-    const source = (own.find((t) => t.forAgent === "logs" || t.forAgent === "events") ?? own[0])!.description;
+    const source = (own.find((t) => ["logs", "events", "services"].includes(t.forAgent)) ?? own[0])!.description;
     const views = own.map((task) => taskView(task, posts, options.runningTaskIds ?? []));
     const state = stateOf(views);
 
@@ -161,6 +165,7 @@ export function buildPodViews(
         exitCode: number(capture(/last exit code: (\d+)/, source) ?? capture(/(?:^|, )exit code: (\d+)/, source)),
         restarts: number(capture(/restart count: (\d+)/, source)),
         owner: ownerFrom(source),
+        selector: capture(/, selector: (.+)$/m, source),
       }),
       state,
       steps: [

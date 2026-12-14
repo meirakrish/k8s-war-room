@@ -28,6 +28,7 @@ A log line from the crashed run that states the error. That line is the cause. A
 ## What rules it out, or points elsewhere
 
 - `lastReason: "OOMKilled"` or exit code 137 is a memory kill. Use the OOMKilled skill.
+- A log line saying another service could not be reached (`connection refused`, `timed out`, `no such host`): use the dependency-unreachable skill.
 - A log line with `Permission denied` for a file, directory or port: use the permission-denied skill.
 - A reason `ErrImagePull` or `ImagePullBackOff` is an image problem. The container never ran.
 - If the logs cannot be read (the tool returns "unable to retrieve container logs", or an empty result), you do not know the cause. Say so. Do not turn the exit code into a cause, and do not guess from the pod's name.

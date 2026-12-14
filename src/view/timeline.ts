@@ -27,6 +27,7 @@ export type TimelinePod = PodView & { timeline: TimelineStep[]; resolution: Reso
 const WHO: Record<string, string> = {
   logs: "Logs",
   events: "Events",
+  services: "Services",
   web: "Web lookup",
   remediator: "Remediator",
   reviewer: "Reviewer",
