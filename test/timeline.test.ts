@@ -86,7 +86,7 @@ describe("addTimeline: the resolution", () => {
       expect(label({ proposal: proposal(state) })).toBe("Fix by hand");
     }
     expect(label()).toBe("Fix by hand");
-    expect(view().resolution.title).toContain("out of memory");
+    expect(view().resolution.title).toBe("Out of memory");
   });
 
   it("says the investigation gave no result, when it gave none", () => {

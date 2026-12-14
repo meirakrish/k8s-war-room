@@ -58,7 +58,7 @@ function resolve(pod: PodView, finished: boolean): Resolution {
   return {
     label: "Fix by hand",
     tone: "manual",
-    title: cause ? `Cause: ${cause}` : "The investigation gave no result.",
+    title: cause ? cause.charAt(0).toUpperCase() + cause.slice(1) : "The investigation gave no result.",
   };
 }
 

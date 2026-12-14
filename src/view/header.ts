@@ -14,6 +14,8 @@ export interface RunInfo {
   /** When the run started, as an ISO date. */
   startedAt: string;
   status: RunStatus;
+  /** Why a rescan could not be done. */
+  error?: string | undefined;
   /** The agent working right now, while the status is `investigating`. */
   agent?: string | undefined;
   /** The tasks being worked on right now. A task the board calls inProgress that is not one of them got no result. */
@@ -62,7 +64,7 @@ export function describeRun(run: RunInfo): RunHeader {
   const state = {
     scanning: "scanning namespaces",
     investigating: run.agent ? `investigating: ${run.agent} is working` : "investigating",
-    finished: "finished",
+    finished: run.error ? `the rescan failed: ${run.error}` : "finished",
   }[run.status];
 
   const nodes = run.cluster?.nodes;
