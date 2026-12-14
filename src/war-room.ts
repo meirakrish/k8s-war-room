@@ -10,7 +10,9 @@ import { createMcpBoard } from "./mcp/board-client.ts";
 import { formatBoard } from "./board/view.ts";
 import { getClusterInfo } from "./k8s/cluster.ts";
 import { listNamespaces } from "./k8s/namespaces.ts";
-import { listPodsTool } from "./k8s/tools.ts";
+import { listPodsTool, readPodList, readWorkload } from "./k8s/tools.ts";
+import { collectPodSpecs, startTimes } from "./k8s/pod-specs.ts";
+import { buildPodViews } from "./view/pods.ts";
 import { describeSkills } from "./skills/describe.ts";
 import { loadSkills } from "./skills/loader.ts";
 import { AIMessage } from "@langchain/core/messages";
@@ -23,10 +25,13 @@ import { createLookupTask } from "./agents/lookup.ts";
 import { createRemediationTasks } from "./agents/remediation.ts";
 import { createReviewTasks } from "./agents/review.ts";
 import { createWorkers } from "./agents/roster.ts";
+import { parseParallel, runWithLimit } from "./agents/parallel.ts";
 
 const serverPort = 5555;
 // Each run is saved in its own file here, named by the time it started.
 const runsDir = join(import.meta.dirname, "..", "runs");
+
+const skills = loadSkills(join(import.meta.dirname, "..", "skills"));
 
 // Two other things the script can do, and neither needs a cluster, a model or a context.
 const mode = parseRunMode(process.argv);
@@ -35,7 +40,7 @@ if (mode.kind === "list") {
   process.exit(0);
 }
 if (mode.kind === "replay") {
-  const replay = await startReplay(mode.file, { port: serverPort }).catch((error: NodeJS.ErrnoException) => {
+  const replay = await startReplay(mode.file, { port: serverPort, skills }).catch((error: NodeJS.ErrnoException) => {
     console.error(
       error.code === "EADDRINUSE"
         ? `Port ${serverPort} is already in use. Stop the other run with Ctrl+C.`
@@ -43,7 +48,7 @@ if (mode.kind === "replay") {
     );
     process.exit(1);
   });
-  const replayLink = `${replay.url}/?token=${replay.token}`;
+  const replayLink = replay.url;
   console.log(`Showing ${mode.file}, read-only. Board view:`, replayLink);
   if (wantsBrowser(process.argv, process.env)) openInBrowser(replayLink);
   process.once("SIGINT", async () => {
@@ -55,11 +60,11 @@ if (mode.kind === "replay") {
 
 // llm-kit turns thinking off by default. With it off, qwen3.5 sometimes returned an empty reply instead of a tool call.
 const { context, verbose } = parseCliArgs(process.argv, process.env);
+const parallel = parseParallel(process.env);
 
 const llm = await createLlmClient(resolveLlmConfig(), { think: true });
 console.log("Model:", llm.model);
 
-const skills = loadSkills(join(import.meta.dirname, "..", "skills"));
 const skillsDesc = describeSkills(skills);
 // The board lives in board-mcp, started here as a child process. It is kept in a file of its own in runs/, named by the
 // time the run started, so the whole run survives and can be shown again with --replay. `--no-save` or WAR_ROOM_SAVE=0 keeps
@@ -79,7 +84,7 @@ const board = await createMcpBoard(
 );
 if (run) console.log("Saving this run to", run.path);
 
-const view = await startViewServer(board, serverPort, { context, model: llm.model }).catch(
+const view = await startViewServer(board, serverPort, { context, model: llm.model }, skills).catch(
   async (error: NodeJS.ErrnoException) => {
     await board.close();
     if (error.code !== "EADDRINUSE") throw error;
@@ -93,10 +98,9 @@ const update = (patch: Parameters<typeof view.update>[0]): void => {
   if (run) saveRunInfo(run.path, { ...view.current() });
 };
 update({}); // the context, the model and the start time
-// Approving a proposal needs this run's token, so the link that opens the view carries it.
-const viewLink = `${view.url}/?token=${view.token}`;
+const viewLink = view.url;
 console.log("Board view:", viewLink);
-// Open it for the engineer, with the token, so the link need not be copied. `--no-open` or WAR_ROOM_OPEN=0 turns this off.
+// Open it for the engineer, so the link need not be copied. `--no-open` or WAR_ROOM_OPEN=0 turns this off.
 if (wantsBrowser(process.argv, process.env) && !openInBrowser(viewLink)) {
   console.log("Could not open a browser. Open the link above.");
 }
@@ -157,9 +161,29 @@ if (scans.every((scan) => scan.error)) {
   await stopBeforeAgents("Triage could not scan any namespace, so there is nothing to investigate.", 1);
 }
 
+// The image, CPU and memory of each unhealthy pod, for the page. Read now, so a saved run has them too.
+const unhealthyPods = buildPodViews(await board.listAllTasks(), []);
+update({
+  workloads: await collectPodSpecs(unhealthyPods, (namespace, name) => readWorkload(namespace, name, { context })),
+});
+
+// When each pod started. A namespace that cannot be read again shows no uptime, and the run goes on.
+const starts = await Promise.all(
+  namespaces.map((namespace) =>
+    readPodList(namespace, { context }).then(
+      (list) => startTimes(namespace, list),
+      () => ({}),
+    ),
+  ),
+);
+update({ podStarts: Object.assign({}, ...starts) });
+
 // What differs between the model agents (see roster.ts). Everything else (claim, run, retry, check) is the same for all.
 // Throws when BRAVE_API_KEY is missing, before any agent starts.
 const agents = createWorkers({ context, skills, apiKey: process.env.BRAVE_API_KEY ?? "" });
+
+// The tasks being worked on right now, for the page.
+const running = new Set<string>();
 
 for (const { name: agent, systemPrompt, tools: buildTools } of agents) {
   // The remediator and the reviewer come last. Their tasks are made when their turn comes: the remediator's once everything
@@ -174,12 +198,15 @@ for (const { name: agent, systemPrompt, tools: buildTools } of agents) {
       console.log(`review task ${id} is waiting for the reviewer`);
     }
   }
-  for (const task of await board.listOpenTasks(agent)) {
+  // One agent at a time, because each depends on what the ones before it posted. Its own tasks do not, so a few run at once.
+  update({ agent });
+  await runWithLimit(await board.listOpenTasks(agent), parallel, async (task) => {
     const claimRes: boolean = await board.claimTask(agent, task.id);
     if (!claimRes) {
-      continue;
+      return;
     }
-    update({ agent, taskId: task.id });
+    running.add(task.id);
+    update({ taskIds: [...running] });
 
     const system = systemPrompt(skillsDesc);
     const tools = buildTools({ board, task });
@@ -213,11 +240,12 @@ for (const { name: agent, systemPrompt, tools: buildTools } of agents) {
         console.log(`agent[${agent}] finished task ${task.id}, so lookup task ${lookupTaskId} is waiting for web`);
       }
     }
-    update({ taskId: undefined });
-  }
+    running.delete(task.id);
+    update({ taskIds: [...running] });
+  });
 }
 
-update({ status: "finished", agent: undefined, taskId: undefined });
+update({ status: "finished", agent: undefined, taskIds: [] });
 console.log(`\n${formatBoard(await board.listAllTasks(), await board.listAllPosts())}`);
 // The evaluation starts the script with --exit-when-done: it needs the run to end, not to stay on the page.
 if (process.argv.includes("--exit-when-done")) {

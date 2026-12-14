@@ -14,9 +14,12 @@ export interface TimelineStep {
 
 /** What the pod needs now: a short label for the list, and a sentence for the card. */
 export interface Resolution {
-  label: "Approve the fix" | "Run the command" | "Fix by hand" | "Reviewing" | "In progress";
+  label: "Run the command" | "Fix by hand" | "Reviewing" | "In progress";
   tone: "act" | "done" | "manual" | "busy";
   title: string;
+  /** What the investigation found, shown on the card with what proves it. */
+  cause?: string;
+  evidence?: string;
 }
 
 export type TimelinePod = PodView & { timeline: TimelineStep[]; resolution: Resolution };
@@ -38,8 +41,7 @@ const PENDING = {
 
 function resolve(pod: PodView, finished: boolean): Resolution {
   const { proposal } = pod;
-  if (proposal?.state === "ready") return { label: "Approve the fix", tone: "act", title: proposal.summary };
-  if (proposal?.state === "approved") return { label: "Run the command", tone: "done", title: proposal.summary };
+  if (proposal?.state === "ready") return { label: "Run the command", tone: "act", title: proposal.summary };
   if (proposal?.state === "blocked") {
     return { label: "Fix by hand", tone: "manual", title: `The reviewer blocked this fix: ${proposal.summary}` };
   }
@@ -81,14 +83,18 @@ function taskStep(task: PodTaskView, pod: PodView): TimelineStep {
 }
 
 const YOURS: Partial<Record<Resolution["label"], string>> = {
-  "Approve the fix": "Approve to get the command. Nothing runs by itself.",
   "Run the command": "Copy the command and run it yourself.",
-  "Fix by hand": "Fix it by hand: there is no command to approve.",
+  "Fix by hand": "Fix it by hand: there is no command to run.",
 };
 
 /** `finished` is true once no agent will run again. Until then a pod with no proposal may still get one. */
 export function addTimeline(pod: PodView, options: { finished: boolean }): TimelinePod {
-  const resolution = resolve(pod, options.finished);
+  const found = pod.tasks.findLast((task) => task.kind === "finding");
+  const resolution: Resolution = {
+    ...resolve(pod, options.finished),
+    ...(found?.cause && { cause: found.cause }),
+    ...(found?.evidence && { evidence: found.evidence }),
+  };
   const facts = [
     pod.restarts === undefined ? undefined : `${pod.restarts} restarts`,
     pod.exitCode === undefined ? undefined : `exit code ${pod.exitCode}`,

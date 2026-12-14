@@ -22,7 +22,6 @@ const proposal = (state: ProposalView["state"]): ProposalView => ({
   reason: "r",
   risk: "k",
   change: "Set the memory limit",
-  canApprove: state === "ready",
   note: "n",
 });
 const view = (changes: Partial<PodView> = {}, finished = true) => addTimeline(pod(changes), { finished });
@@ -64,10 +63,8 @@ describe("addTimeline: the steps", () => {
     });
   });
 
-  it("ends with the engineer's step when a proposal is ready or approved", () => {
-    for (const state of ["ready", "approved"] as const) {
-      expect(view({ proposal: proposal(state) }).timeline.at(-1)).toMatchObject({ who: "You", state: "yours" });
-    }
+  it("ends with the engineer's step when a proposal is ready", () => {
+    expect(view({ proposal: proposal("ready") }).timeline.at(-1)).toMatchObject({ who: "You", state: "yours" });
   });
 
   it("has no step for the engineer while the pod is still being investigated", () => {
@@ -79,9 +76,8 @@ describe("addTimeline: the steps", () => {
 describe("addTimeline: the resolution", () => {
   const label = (changes?: Partial<PodView>, finished?: boolean) => view(changes, finished).resolution.label;
 
-  it("asks for approval, then for the command to be run", () => {
-    expect(label({ proposal: proposal("ready") })).toBe("Approve the fix");
-    expect(label({ proposal: proposal("approved") })).toBe("Run the command");
+  it("asks for the command to be run", () => {
+    expect(label({ proposal: proposal("ready") })).toBe("Run the command");
     expect(view({ proposal: proposal("ready") }).resolution.title).toBe("Raise the limit");
   });
 
@@ -101,5 +97,22 @@ describe("addTimeline: the resolution", () => {
   it("decides nothing before the run has finished, since a proposal may still be coming", () => {
     expect(label({}, false)).toBe("In progress");
     expect(label({ proposal: proposal("awaiting_review"), state: "working" }, false)).toBe("Reviewing");
+  });
+});
+
+describe("addTimeline: what the card shows under its title", () => {
+  it("gives the finding's cause and evidence, also when the title is a proposed fix", () => {
+    const tasks: PodTaskView[] = [{ ...logs, evidence: "exit code 137" }];
+    expect(view({ tasks, proposal: proposal("ready") }).resolution).toMatchObject({
+      title: "Raise the limit",
+      cause: "out of memory",
+      evidence: "exit code 137",
+    });
+  });
+
+  it("has neither when there is no finding", () => {
+    const { resolution } = view({ tasks: [] });
+    expect(resolution.cause).toBeUndefined();
+    expect(resolution.evidence).toBeUndefined();
   });
 });

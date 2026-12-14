@@ -1,5 +1,4 @@
-// The script opens the view in the browser when it starts, with the link that carries this run's token, so nobody has to
-// copy the link from the terminal. It opens nothing but the view's own address, and it never goes through a shell.
+// The script opens the view in the browser when it starts, so nobody has to copy the link from the terminal. It opens nothing but the view's own address, and it never goes through a shell.
 import { spawn as nodeSpawn } from "node:child_process";
 
 const OWN_HOSTS = new Set(["127.0.0.1", "localhost"]);

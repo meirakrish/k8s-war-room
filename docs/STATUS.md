@@ -39,9 +39,8 @@ Triage (code) ──tasks──▶ board (board-mcp) ◀──findings── Log
 
 ## Order of work
 
-1. **Agents in parallel.** Run one agent's tasks together, keeping the agents in order. First measure whether Ollama serves
-   requests at the same time (`OLLAMA_NUM_PARALLEL`), or there is nothing to gain. The page must then track a set of
-   running tasks, not the single `runningTaskId`.
+1. **Agents in parallel** (done). One live run of each on minikube: 512 s for 19 tasks with 2 at once, 580 s for 16 tasks
+   one at a time (about 27 s and 36 s a task). The model did not make the same tasks in both, and it was one run each.
 2. **Evaluation:** the items under "Where evaluation and web tuning stand", then chaos runs with new kinds of breakage.
 
 ## The page, third version: a timeline
@@ -55,6 +54,13 @@ compared (timeline, answer first, live board) and the timeline was chosen.
 - **The server writes the words** (`src/view/timeline.ts`, `addTimeline`), and the page only draws them.
 - **Limit:** a pod with no proposal stays "In progress" until the whole run ends, since a proposal could still come.
 - **Checked** on a saved run, in dark mode at 800 px. Not on a live run, in light mode or with an approval click.
+
+## The token and the approval step were removed
+
+Nothing in the project runs a command, so approving only revealed text the engineer still had to copy and run. The page now
+shows the command for any proposal the reviewer passed; a blocked or unreviewed one gets none. `approve.ts`, `session.ts`,
+the per-run token and the `approved` state are gone, and the server accepts only `GET`. The Phase C notes below describe the
+earlier design where they speak of approval.
 
 ## Phase C: proposals and approval (built, run once end to end)
 
@@ -140,10 +146,11 @@ Both came from questions about that run (why one agent at a time, why slow, why 
   `gateway` proposal that the reviewer had to block. The cost: `ledger`, `checkout` and `notifier` no longer get a `manual`
   proposal, so those cards have no proposal panel.
 
-**Speed, in short.** One agent works at a time (`war-room.ts` loops agent by agent, task by task). Almost all the time is the
-local model: thinking is on (`think: true`, which we needed), each run is 2 to 4 calls that re-send the whole conversation,
-and a task with no result is tried twice. Independent tasks could run together, but one Ollama model shares one GPU and the
-page assumes a single running task (`runningTaskId`), so that needs the page to track a set first. Not done.
+**Speed, in short.** One agent works at a time, and runs up to 2 of its tasks together (`WAR_ROOM_PARALLEL`,
+`src/agents/parallel.ts`). Almost all the time is the local model: thinking is on (`think: true`, which we needed), each run
+is 2 to 4 calls that re-send the whole conversation, and a task with no result is tried twice. Measured with
+`scripts/parallel-probe.ts` (`qwen3.5:9b`, two 200-token requests): 16.0 s on 1 slot, 10.6 s on 2 (`OLLAMA_NUM_PARALLEL=2`),
+so 1.57x for two requests. Whole runs are timed under "Order of work".
 
 **First full run (minikube, `shop` and `billing`):** no task was left without a result. The remediator proposed a memory limit
 of 256Mi for `recommender` and an image fix for `payments`, and the reviewer said `ok` to both. For `gateway` it proposed
@@ -299,20 +306,20 @@ it, but nobody has seen the request.
 
 ## Where things are
 
-| Path                     | What                                                                                                                                                                                                                                                                                                   |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `src/war-room.ts`        | the `pnpm war-room` script: starts the board and the view, runs Triage, then each model agent                                                                                                                                                                                                          |
-| `src/args.ts`            | parses `--context` (required) and `--verbose` for both scripts                                                                                                                                                                                                                                         |
-| `src/investigate.ts`     | the older single-agent version, kept for comparison (`pnpm investigate`)                                                                                                                                                                                                                               |
-| `src/agents/`            | the loop, Triage (code), `scan.ts` (Triage for each namespace), the worker prompts (`logs.ts`, `events.ts`, `web.ts`, `remediator.ts`, `reviewer.ts`), `roster.ts` (the workers and their tools), the tasks code makes (`lookup.ts`, `remediation.ts`, `review.ts`), the retry                         |
-| `src/remediation/`       | `proposal.ts` (a proposal, its checks and its command), `tools.ts` (`propose_fix`), `review.ts` (`submit_review`, the verdict), `status.ts` (where a proposal stands, and the approval)                                                                                                                |
-| `src/web/`               | `braveSearch`, the `web_search` tool, and `lookupQuery` (when to search, and for what)                                                                                                                                                                                                                 |
-| `src/board/`             | the `Board` interface, the memory board, the tools given to models, the terminal view                                                                                                                                                                                                                  |
-| `src/mcp/`               | `board-server.ts` (tools), `board-main.ts` (the process), `board-client.ts` (a `Board` over MCP)                                                                                                                                                                                                       |
-| `src/k8s/`               | `kubectl` wrapper, the three cluster tools, `namespaces.ts` (which to scan) and `cluster.ts` (version and nodes)                                                                                                                                                                                       |
-| `src/skills/`, `skills/` | the loader and `load_skill`; one folder per runbook                                                                                                                                                                                                                                                    |
-| `src/view/`              | the live view: `server.ts`, `approve.ts` (the approval request and its checks), `header.ts` (the cluster and run words), `pods.ts` (a card for each pod, and the namespaces), `timeline.ts` (a pod's steps and what it needs), `proposals.ts` (a pod's proposal as the page draws it) and `index.html` |
-| `cluster/`               | the manifests: `healthy.yaml` and `broken.yaml` (shop), `billing.yaml` (a second namespace)                                                                                                                                                                                                            |
+| Path                     | What                                                                                                                                                                                                                                                                           |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `src/war-room.ts`        | the `pnpm war-room` script: starts the board and the view, runs Triage, then each model agent                                                                                                                                                                                  |
+| `src/args.ts`            | parses `--context` (required) and `--verbose` for both scripts                                                                                                                                                                                                                 |
+| `src/investigate.ts`     | the older single-agent version, kept for comparison (`pnpm investigate`)                                                                                                                                                                                                       |
+| `src/agents/`            | the loop, Triage (code), `scan.ts` (Triage for each namespace), the worker prompts (`logs.ts`, `events.ts`, `web.ts`, `remediator.ts`, `reviewer.ts`), `roster.ts` (the workers and their tools), the tasks code makes (`lookup.ts`, `remediation.ts`, `review.ts`), the retry |
+| `src/remediation/`       | `proposal.ts` (a proposal, its checks and its command), `tools.ts` (`propose_fix`), `review.ts` (`submit_review`, the verdict), `status.ts` (where a proposal stands, and the approval)                                                                                        |
+| `src/web/`               | `braveSearch`, the `web_search` tool, and `lookupQuery` (when to search, and for what)                                                                                                                                                                                         |
+| `src/board/`             | the `Board` interface, the memory board, the tools given to models, the terminal view                                                                                                                                                                                          |
+| `src/mcp/`               | `board-server.ts` (tools), `board-main.ts` (the process), `board-client.ts` (a `Board` over MCP)                                                                                                                                                                               |
+| `src/k8s/`               | `kubectl` wrapper, the three cluster tools, `namespaces.ts` (which to scan) and `cluster.ts` (version and nodes)                                                                                                                                                               |
+| `src/skills/`, `skills/` | the loader and `load_skill`; one folder per runbook                                                                                                                                                                                                                            |
+| `src/view/`              | the live view: `server.ts`, `header.ts` (the cluster and run words), `pods.ts` (a card for each pod, and the namespaces), `timeline.ts` (a pod's steps and what it needs), `proposals.ts` (a pod's proposal as the page draws it) and `index.html`                             |
+| `cluster/`               | the manifests: `healthy.yaml` and `broken.yaml` (shop), `billing.yaml` (a second namespace)                                                                                                                                                                                    |
 
 ## Things that are easy to trip over
 

@@ -362,7 +362,7 @@ describe("startViewServer: a task that got no result", () => {
   it("shows the task the run is on as working, and the other as stalled", async () => {
     const { server, second } = await withTwoClaimedTasks();
 
-    server.update({ status: "investigating", agent: "logs", taskId: second });
+    server.update({ status: "investigating", agent: "logs", taskIds: [second] });
 
     expect((await statuses(server)).states).toEqual(["stalled", "working"]);
   });
@@ -378,7 +378,7 @@ describe("startViewServer: a task that got no result", () => {
   it("shows both as stalled once the run has finished, even if it still names a task", async () => {
     const { server, second } = await withTwoClaimedTasks();
 
-    server.update({ status: "finished", taskId: second });
+    server.update({ status: "finished", taskIds: [second] });
 
     expect((await statuses(server)).states).toEqual(["stalled", "stalled"]);
   });
@@ -386,17 +386,25 @@ describe("startViewServer: a task that got no result", () => {
   it("follows the run from one task to the next", async () => {
     const { server, first, second } = await withTwoClaimedTasks();
 
-    server.update({ status: "investigating", taskId: first });
+    server.update({ status: "investigating", taskIds: [first] });
     expect((await statuses(server)).states).toEqual(["working", "stalled"]);
 
-    server.update({ taskId: second });
+    server.update({ taskIds: [second] });
     expect((await statuses(server)).states).toEqual(["stalled", "working"]);
+  });
+
+  it("shows every task the run is on as working", async () => {
+    const { server, first, second } = await withTwoClaimedTasks();
+
+    server.update({ status: "investigating", taskIds: [first, second] });
+
+    expect((await statuses(server)).states).toEqual(["working", "working"]);
   });
 
   it("counts the stalled pods in the scopes, for the filter", async () => {
     const { server, second } = await withTwoClaimedTasks();
 
-    server.update({ status: "investigating", taskId: second });
+    server.update({ status: "investigating", taskIds: [second] });
 
     const { body } = await statuses(server);
     expect(body.scopes.find((s) => s.key === "all")!.counts).toMatchObject({ working: 1, stalled: 1 });
@@ -459,5 +467,17 @@ describe("startViewServer: what the run is now", () => {
     server.current().status = "finished";
 
     expect(server.current().status).toBe("scanning");
+  });
+});
+
+describe("startViewServer: GET /api/skills", () => {
+  it("lists the skills it was given", async () => {
+    const skills = [{ name: "oomkilled", description: "Use when killed", body: "# Steps" }];
+    const server = await startViewServer(createMemoryBoard(), 0, undefined, skills);
+
+    const response = await fetch(`${server.url}/api/skills`);
+
+    expect(await response.json()).toEqual({ skills });
+    await server.close();
   });
 });

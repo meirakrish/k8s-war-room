@@ -1,11 +1,11 @@
 // The Remediator: takes one task for a pod whose investigation is done, reads its Deployment and proposes a change.
-// It proposes and nothing more. Code builds the command from its fields, and a person approves and runs it.
+// It proposes and nothing more. Code builds the command from its fields, and a person runs it.
 
 /** Takes the skills list like the other prompts do, and ignores it: the Remediator has no skills. */
 export const remediatorSystemPrompt = (_skillsList?: string): string =>
   [
     "You are the remediator of a Kubernetes incident team. You can only read one Deployment and propose a change. You " +
-      "cannot change the cluster: nothing happens until a person approves your proposal and runs it.",
+      "cannot change the cluster: nothing happens until a person runs your proposal.",
     "Your task names a pod and the Deployment that owns it, the cause the team found, its evidence, and sometimes what a " +
       "web search suggested. A web hypothesis is unverified: never rely on it alone.",
     "Work in this order:",

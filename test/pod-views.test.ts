@@ -191,7 +191,7 @@ describe("buildPodViews: a pod's tasks", () => {
       }),
     ];
 
-    const views = buildPodViews(tasks, [finding(tasks[2]!.id)], { runningTaskId: tasks[1]!.id });
+    const views = buildPodViews(tasks, [finding(tasks[2]!.id)], { runningTaskIds: [tasks[1]!.id] });
 
     expect(views.map((v) => v.tasks[0]!.status)).toEqual(["waiting", "working", "done"]);
   });
@@ -274,7 +274,7 @@ describe("buildPodViews: a pod's tasks", () => {
       claimedBy: "logs",
     });
 
-    const [view] = buildPodViews([logs], [], { runningTaskId: logs.id });
+    const [view] = buildPodViews([logs], [], { runningTaskIds: [logs.id] });
 
     expect(view!.tasks[0]).toMatchObject({ kind: "pending", status: "working" });
     expect(view!.tasks[0]!.cause).toBeUndefined();
@@ -331,7 +331,7 @@ describe("buildPodViews: the pod's state and steps", () => {
     });
     const waiting = task({ description: lookupText("shop", "x-5d4c8b7f9-aaaaa"), forAgent: "web", status: "open" });
 
-    expect(buildPodViews([logs, web, waiting], [finding(logs.id)], { runningTaskId: web.id })[0]!.state).toBe(
+    expect(buildPodViews([logs, web, waiting], [finding(logs.id)], { runningTaskIds: [web.id] })[0]!.state).toBe(
       "working",
     );
   });
@@ -475,7 +475,7 @@ describe("buildPodViews: the remediator's and the reviewer's tasks", () => {
     const logs = logsDone();
     const remediation = fix("inProgress");
 
-    const [view] = buildPodViews([logs, remediation], [finding(logs.id)], { runningTaskId: remediation.id });
+    const [view] = buildPodViews([logs, remediation], [finding(logs.id)], { runningTaskIds: [remediation.id] });
 
     expect(view!.tasks[1]).toMatchObject({ status: "working", kind: "pending" });
     expect(view!.state).toBe("working");
@@ -588,14 +588,14 @@ describe("buildPodViews: a task that got no result", () => {
 
   it("is working when it is the task the run is on", () => {
     const logs = claimedLogs();
-    expect(buildPodViews([logs], [], { runningTaskId: logs.id })[0]!.tasks[0]!.status).toBe("working");
+    expect(buildPodViews([logs], [], { runningTaskIds: [logs.id] })[0]!.tasks[0]!.status).toBe("working");
   });
 
   it("is stalled when the run is on another task", () => {
     const stuck = claimedLogs("a-5d4c8b7f9-aaaaa");
     const current = claimedLogs("b-5d4c8b7f9-bbbbb");
 
-    const views = buildPodViews([stuck, current], [], { runningTaskId: current.id });
+    const views = buildPodViews([stuck, current], [], { runningTaskIds: [current.id] });
 
     expect(views.map((v) => v.tasks[0]!.status)).toEqual(["stalled", "working"]);
   });
@@ -603,11 +603,11 @@ describe("buildPodViews: a task that got no result", () => {
   it("is stalled when the run is on no task at all, such as between two tasks or when it has finished", () => {
     const logs = claimedLogs();
     expect(buildPodViews([logs], [])[0]!.tasks[0]!.status).toBe("stalled");
-    expect(buildPodViews([logs], [], { runningTaskId: undefined })[0]!.tasks[0]!.status).toBe("stalled");
+    expect(buildPodViews([logs], [], { runningTaskIds: undefined })[0]!.tasks[0]!.status).toBe("stalled");
   });
 
   it("is stalled when the running task is one that does not exist", () => {
-    expect(buildPodViews([claimedLogs()], [], { runningTaskId: "nope" })[0]!.tasks[0]!.status).toBe("stalled");
+    expect(buildPodViews([claimedLogs()], [], { runningTaskIds: ["nope"] })[0]!.tasks[0]!.status).toBe("stalled");
   });
 
   it("stays a pending task with nothing to read, and the pod is stalled", () => {
@@ -626,7 +626,7 @@ describe("buildPodViews: a task that got no result", () => {
       claimedBy: "logs",
     });
 
-    const views = buildPodViews([open, closed], [finding(closed.id)], { runningTaskId: "something-else" });
+    const views = buildPodViews([open, closed], [finding(closed.id)], { runningTaskIds: ["something-else"] });
 
     expect(views.map((v) => v.tasks[0]!.status)).toEqual(["waiting", "done"]);
   });
@@ -640,7 +640,7 @@ describe("buildPodViews: a task that got no result", () => {
       claimedBy: "web",
     });
 
-    const [view] = buildPodViews([stuck, web], [], { runningTaskId: web.id });
+    const [view] = buildPodViews([stuck, web], [], { runningTaskIds: [web.id] });
 
     expect(view!.tasks.map((t) => t.status)).toEqual(["stalled", "working"]);
     expect(view!.state).toBe("working");

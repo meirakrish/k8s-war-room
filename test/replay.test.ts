@@ -22,7 +22,7 @@ async function savedRun(
     startedAt: "2026-12-05T10:00:00.000Z",
     status: "investigating",
     agent: "logs",
-    taskId: "gone",
+    taskIds: ["gone"],
     scans: [{ namespace: "shop", pods: 6, unhealthy: 4 }],
     cluster: { version: "v1.37.0", nodes: [{ name: "minikube", roles: ["control-plane"], ready: true }], problems: [] },
   },
@@ -67,7 +67,7 @@ describe("startReplay", () => {
 
     expect(view.current()).toMatchObject({ status: "finished" });
     expect(view.current().agent).toBeUndefined();
-    expect(view.current().taskId).toBeUndefined();
+    expect(view.current().taskIds).toBeUndefined();
   });
 
   it("takes the context, the model, the start time, the namespaces and the cluster from what was saved", async () => {
@@ -110,13 +110,8 @@ describe("startReplay", () => {
   it("opens the board for reading only, so nothing in it can be changed", async () => {
     const { view } = await replay(await savedRun());
 
-    // an approval needs the token, then a board that can be written: this one cannot
-    const reply = await fetch(new URL("/api/approve", view.url), {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-approval-token": view.token },
-      body: JSON.stringify({ proposalTask: "x" }),
-    });
-    expect([404, 409]).toContain(reply.status);
+    const reply = await fetch(new URL("/api/pods", view.url), { method: "POST" });
+    expect(reply.status).toBe(405);
   });
 
   it("fails clearly for a file that is not there, and makes no file", async () => {

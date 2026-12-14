@@ -4,6 +4,8 @@ export interface ContainerSpecSummary {
   /** Left out when the container does not set it. */
   memoryRequest?: string;
   memoryLimit?: string;
+  cpuRequest?: string;
+  cpuLimit?: string;
 }
 
 export interface WorkloadSummary {
@@ -17,7 +19,7 @@ export interface WorkloadSummary {
 interface RawContainer {
   name?: unknown;
   image?: unknown;
-  resources?: { requests?: { memory?: unknown }; limits?: { memory?: unknown } };
+  resources?: { requests?: { memory?: unknown; cpu?: unknown }; limits?: { memory?: unknown; cpu?: unknown } };
 }
 
 const text = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
@@ -47,11 +49,15 @@ export function summarizeWorkload(deployment: unknown): WorkloadSummary {
     containers: (Array.isArray(containers) ? (containers as RawContainer[]) : []).map((container) => {
       const memoryRequest = text(container.resources?.requests?.memory);
       const memoryLimit = text(container.resources?.limits?.memory);
+      const cpuRequest = text(container.resources?.requests?.cpu);
+      const cpuLimit = text(container.resources?.limits?.cpu);
       return {
         name: text(container.name) ?? "",
         image: text(container.image) ?? "",
         ...(memoryRequest && { memoryRequest }),
         ...(memoryLimit && { memoryLimit }),
+        ...(cpuRequest && { cpuRequest }),
+        ...(cpuLimit && { cpuLimit }),
       };
     }),
   };
