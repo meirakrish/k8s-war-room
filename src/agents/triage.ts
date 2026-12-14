@@ -12,9 +12,14 @@ const MAX_TEXT = 500;
 const isUnhealthy = (pod: PodSummary): boolean =>
   pod.phase !== "Succeeded" && (pod.phase === "Pending" || pod.readyCount < pod.totalCount);
 
+/** The runtime could not start the program at all. It wrote no log, and the events hold the runtime's error. */
+const couldNotStart = (c: ContainerSummary): boolean =>
+  c.reason === "RunContainerError" || c.lastReason === "StartError";
+
 /** True if the container has run at least once, so it has logs to read. */
 const hasRun = (c: ContainerSummary): boolean =>
-  c.state === "running" || c.state === "terminated" || c.restartCount > 0 || c.lastReason !== undefined;
+  !couldNotStart(c) &&
+  (c.state === "running" || c.state === "terminated" || c.restartCount > 0 || c.lastReason !== undefined);
 
 /** Only the facts the cluster reported. A field it did not report is left out, never filled in. */
 function facts(c: ContainerSummary): string {

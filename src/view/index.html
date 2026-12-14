@@ -138,6 +138,18 @@
         font-weight: 630;
         cursor: pointer;
       }
+      .badge {
+        display: inline-block;
+        min-width: 22px;
+        margin-left: 8px;
+        padding: 0 7px;
+        border-radius: 11px;
+        background: #ffffff;
+        color: var(--bar);
+        font-size: 12px;
+        line-height: 22px;
+        font-weight: 700;
+      }
       .nav-btn:hover {
         background: #3a5fa8;
       }
@@ -718,7 +730,8 @@
       const GROUPS = {
         skills: {
           Crashes: ["crashloop-app-error", "oomkilled", "permission-denied", "probe-failure"],
-          "Won't start": ["image-pull-error", "missing-config", "unschedulable"],
+          "Not ready": ["not-ready"],
+          "Won't start": ["image-pull-error", "missing-config", "unschedulable", "bad-command", "volume-mount"],
         },
         tools: {
           Cluster: ["list_pods", "pod_logs", "get_events", "get_workload"],
@@ -982,10 +995,15 @@
         );
       }
 
+      // A button's name with a count beside it.
+      function badge(page, label, count) {
+        $(page + "-open").replaceChildren(label, el("span", "badge", String(count)));
+      }
+
       function render() {
         if (!podData || !runData) return;
         renderCluster();
-        $("problems-open").textContent = "Problems " + podData.pods.length;
+        badge("problems", "Problems", podData.pods.length);
         renderView();
         renderPods();
       }
@@ -1049,6 +1067,9 @@
         failed.delete(page);
         try {
           items[page] = await readers[page]();
+          if (page === "skills") badge(page, "Skills", items[page].length);
+          if (page === "agents") badge(page, "Agents", items[page].length);
+          if (page === "tools") badge(page, "Tools", items[page].length);
         } catch {
           failed.add(page);
         }
@@ -1061,7 +1082,9 @@
         });
       }
       renderView();
-      if (view !== "problems") read(view);
+      read("skills"); // read at once: their buttons show a count
+      read("tools");
+      read("agents");
 
       let shown = "";
       async function load() {

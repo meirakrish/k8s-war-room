@@ -1,0 +1,66 @@
+# Three failures that the other manifests do not cover, one for each of the newer skills.
+# Apply it on its own: it creates its own namespace.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: lab
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: catalog # Running and never ready: the readiness probe asks for a page that is not there
+  namespace: lab
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: catalog }
+  template:
+    metadata:
+      labels: { app: catalog }
+    spec:
+      containers:
+        - name: nginx
+          image: nginx:1.27-alpine
+          readinessProbe:
+            httpGet: { path: /ready, port: 80 }
+            periodSeconds: 5
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mailer # RunContainerError: the command names a program the image does not have
+  namespace: lab
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: mailer }
+  template:
+    metadata:
+      labels: { app: mailer }
+    spec:
+      containers:
+        - name: app
+          image: busybox:1.37
+          command: ["send-mail"]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: exporter # stuck in ContainerCreating: the volume comes from a ConfigMap that does not exist
+  namespace: lab
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: exporter }
+  template:
+    metadata:
+      labels: { app: exporter }
+    spec:
+      containers:
+        - name: app
+          image: busybox:1.37
+          command: ["sleep", "3600"]
+          volumeMounts: [{ name: settings, mountPath: /etc/exporter }]
+      volumes:
+        - name: settings
+          configMap: { name: exporter-settings }

@@ -145,3 +145,22 @@ describe("triage: the owner", () => {
     expect(tasks[0]!.description).toContain("restart count: 4");
   });
 });
+
+describe("triage: a program that could not be started", () => {
+  it("goes to the events agent, although the container has restarted, because there are no logs", async () => {
+    const board = createMemoryBoard();
+    const container = { name: "app", ready: false, state: "waiting", restartCount: 1 } as const;
+
+    await triage(board, "lab", [
+      {
+        name: "mailer-1",
+        phase: "Running",
+        readyCount: 0,
+        totalCount: 1,
+        containers: [{ ...container, reason: "RunContainerError", lastReason: "StartError", lastExitCode: 128 }],
+      },
+    ]);
+
+    expect((await board.listAllTasks()).map((t) => t.forAgent)).toEqual(["events"]);
+  });
+});
